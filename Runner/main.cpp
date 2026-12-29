@@ -68,8 +68,34 @@ struct TestFight
     std::vector<delve::UnitSpec> enemies;
 };
 
-// The party can be replaced by a comma-separated list of unit ids.
-bool LoadTestFight(TestFight& fight, const std::string& partyList = "")
+// Turns "a,b,c" into units. An empty list gives the fallback.
+bool PickUnits(const delve::UnitCatalog& catalog, const std::string& list, const std::vector<std::string>& fallback,
+    std::vector<delve::UnitSpec>& out)
+{
+    std::vector<std::string> ids = fallback;
+    if (!list.empty())
+    {
+        ids.clear();
+        std::istringstream stream(list);
+        for (std::string id; std::getline(stream, id, ',');)
+        {
+            ids.push_back(id);
+        }
+    }
+    for (const std::string& id : ids)
+    {
+        const delve::UnitSpec* unit = catalog.Find(id);
+        if (unit == nullptr)
+        {
+            std::fprintf(stderr, "Unknown unit \"%s\"\n", id.c_str());
+            return false;
+        }
+        out.push_back(*unit);
+    }
+    return true;
+}
+
+bool LoadTestFight(TestFight& fight, const std::string& partyList = "", const std::string& enemyList = "")
 {
     std::string contents;
     std::string error;
@@ -83,31 +109,8 @@ bool LoadTestFight(TestFight& fight, const std::string& partyList = "")
         std::fprintf(stderr, "%s\n", error.c_str());
         return false;
     }
-    std::vector<std::string> partyIds = catalog.testParty;
-    if (!partyList.empty())
-    {
-        partyIds.clear();
-        std::istringstream ids(partyList);
-        for (std::string id; std::getline(ids, id, ',');)
-        {
-            partyIds.push_back(id);
-        }
-    }
-    for (const std::string& id : partyIds)
-    {
-        const delve::UnitSpec* unit = catalog.Find(id);
-        if (unit == nullptr)
-        {
-            std::fprintf(stderr, "Unknown unit \"%s\"\n", id.c_str());
-            return false;
-        }
-        fight.party.push_back(*unit);
-    }
-    for (const std::string& id : catalog.testEnemies)
-    {
-        fight.enemies.push_back(*catalog.Find(id));
-    }
-    return true;
+    return PickUnits(catalog, partyList, catalog.testParty, fight.party) &&
+        PickUnits(catalog, enemyList, catalog.testEnemies, fight.enemies);
 }
 
 // Plays one fight and prints every event, for reading along.
@@ -146,6 +149,9 @@ int RunOneFight(std::uint64_t seed)
         case delve::CombatEventType::HelpedUp: std::printf("   helps %s up\n", target.c_str()); break;
         case delve::CombatEventType::Shielded: std::printf("   shields %s for %.0f\n", target.c_str(), e.amount); break;
         case delve::CombatEventType::Marked: std::printf("   marks %s\n", target.c_str()); break;
+        case delve::CombatEventType::Challenged: std::printf("   challenges %s\n", target.c_str()); break;
+        case delve::CombatEventType::CarriedShieldHit: std::printf("     %s's shield takes %.1f\n", target.c_str(), e.amount); break;
+        case delve::CombatEventType::CarriedShieldBroken: std::printf("     %s's shield breaks\n", target.c_str()); break;
         case delve::CombatEventType::WallRaised: std::printf("   raises a wall\n"); break;
         case delve::CombatEventType::HazardPlaced: std::printf("   burns the ground at (%.1f, %.1f)\n", e.to.x, e.to.y); break;
         default: break;
@@ -158,10 +164,10 @@ int RunOneFight(std::uint64_t seed)
 }
 
 // Plays many fights in different rooms and prints averages.
-int RunManyFights(int count, const std::string& partyList)
+int RunManyFights(int count, const std::string& partyList, const std::string& enemyList)
 {
     TestFight fight;
-    if (count < 1 || !LoadTestFight(fight, partyList))
+    if (count < 1 || !LoadTestFight(fight, partyList, enemyList))
     {
         return 1;
     }
@@ -323,14 +329,15 @@ int main(int argc, char** argv)
     }
     if (command == "fights")
     {
-        return RunManyFights(argc > 2 ? std::atoi(argv[2]) : 200, argc > 3 ? argv[3] : "");
+        return RunManyFights(argc > 2 ? std::atoi(argv[2]) : 200, argc > 3 ? argv[3] : "",
+            argc > 4 ? argv[4] : "");
     }
     std::printf("Usage: delve <command>\n\n"
                 "  test            run the rules tests\n"
                 "  hit-report      hit chance by Perception, distance and cover, as CSV\n"
                 "  fight [seed]    play one automated fight and print what happens\n"
-                "  fights [count] [party]\n"
-                "                  play many automated fights and print averages; the party is a\n"
+                "  fights [count] [party] [enemies]\n"
+                "                  play many automated fights and print averages; each side is a\n"
                 "                  list such as defender,specialist,elementalist,doctor\n"
                 "  speed           how many shots per second the core can resolve\n");
     return command.empty() ? 0 : 1;

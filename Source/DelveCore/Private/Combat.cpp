@@ -9,6 +9,54 @@ namespace
 {
 constexpr double kMarkedConeScale = 0.5;
 constexpr double kPushCollisionDamage = 4.0;
+constexpr double kArmorAlwaysLetsThrough = 0.25;
+constexpr double kBashingVsCarriedShield = 1.5;
+constexpr int kFirstCarriedShieldId = 5000;
+
+// Puts the unit's carried shield where its facing says, or removes it.
+// It covers from the shins to the chin, so feet and head still show.
+void PlaceCarriedShield(CombatState& state, const Unit& unit)
+{
+    const int shieldId = kFirstCarriedShieldId + unit.id;
+    std::erase_if(state.world.obstacles, [shieldId](const Obstacle& obstacle) { return obstacle.id == shieldId; });
+    if (!unit.standing || unit.carriedShieldHealth <= 0.0)
+    {
+        return;
+    }
+    const double yaw = DegreesToRadians(unit.facingDegrees);
+    const Vec3 forward{std::cos(yaw), std::sin(yaw), 0.0};
+    Obstacle shield;
+    shield.id = shieldId;
+    shield.center = unit.body.feet + forward * (unit.body.radius + 0.1) + Vec3{0.0, 0.0, 0.95};
+    shield.halfSize = {0.04, 0.42, 0.6};
+    shield.yawDegrees = unit.facingDegrees;
+    shield.ownerId = unit.id;
+    state.world.obstacles.push_back(shield);
+}
+
+void Face(CombatState& state, Unit& unit, double facingDegrees)
+{
+    unit.facingDegrees = facingDegrees;
+    PlaceCarriedShield(state, unit);
+}
+
+void HitCarriedShield(CombatState& state, int shieldId, int sourceId, double damage, CombatEvents& events)
+{
+    Unit* owner = FindUnit(state, shieldId - kFirstCarriedShieldId);
+    if (owner == nullptr || owner->carriedShieldHealth <= 0.0)
+    {
+        return;
+    }
+    const double taken = std::min(damage, owner->carriedShieldHealth);
+    owner->carriedShieldHealth -= taken;
+    events.push_back({CombatEventType::CarriedShieldHit, sourceId, owner->id, owner->body.feet, owner->body.feet, taken});
+    if (owner->carriedShieldHealth <= 1e-9)
+    {
+        owner->carriedShieldHealth = 0.0;
+        PlaceCarriedShield(state, *owner);
+        events.push_back({CombatEventType::CarriedShieldBroken, sourceId, owner->id, owner->body.feet, owner->body.feet, 0.0});
+    }
+}
 
 Creature* FindBody(CombatState& state, int unitId)
 {
@@ -29,6 +77,7 @@ void SetFeet(CombatState& state, Unit& unit, const Vec3& feet)
     {
         body->feet = feet;
     }
+    PlaceCarriedShield(state, unit);
 }
 
 void TakeDown(CombatState& state, Unit& unit, int sourceId, CombatEvents& events)
@@ -37,12 +86,15 @@ void TakeDown(CombatState& state, Unit& unit, int sourceId, CombatEvents& events
     unit.shield = 0.0;
     unit.standing = false;
     unit.markedBy = kNoCreature;
+    unit.challengedBy = kNoCreature;
+    PlaceCarriedShield(state, unit);
     std::erase_if(state.world.creatures, [&unit](const Creature& creature) { return creature.id == unit.id; });
     events.push_back({unit.spec.canBeHelpedUp ? CombatEventType::Downed : CombatEventType::Died, sourceId, unit.id,
         unit.body.feet, unit.body.feet, 0.0});
 }
 
-void LoseHealth(CombatState& state, Unit& target, int sourceId, double damage, CombatEvents& events)
+// Armor only counts against hits, not against fire or falling into something.
+void LoseHealth(CombatState& state, Unit& target, int sourceId, double damage, double armor, CombatEvents& events)
 {
     if (!target.standing || damage <= 0.0)
     {
@@ -50,7 +102,8 @@ void LoseHealth(CombatState& state, Unit& target, int sourceId, double damage, C
     }
     const double absorbed = std::min(target.shield, damage);
     target.shield -= absorbed;
-    const double lost = std::min(target.health, damage - absorbed);
+    const double past = damage - absorbed;
+    const double lost = std::min(target.health, std::max(past - armor, past * kArmorAlwaysLetsThrough));
     target.health -= lost;
     events.push_back({CombatEventType::Damaged, sourceId, target.id, target.body.feet, target.body.feet, lost});
     if (target.health <= 1e-9)
@@ -94,7 +147,7 @@ void TakeHit(CombatState& state, Unit& target, int sourceId, double damage, bool
         damage -= reduced;
         events.push_back({CombatEventType::Reacted, reactor->id, target.id, reactor->body.feet, target.body.feet, reduced});
     }
-    LoseHealth(state, target, sourceId, damage, events);
+    LoseHealth(state, target, sourceId, damage, target.spec.armor, events);
 }
 
 void Push(CombatState& state, Unit& target, int sourceId, const Vec3& direction, double meters, CombatEvents& events)
@@ -112,7 +165,7 @@ void Push(CombatState& state, Unit& target, int sourceId, const Vec3& direction,
     SetFeet(state, target, from + direction * moved);
     const double damage = hit ? kPushCollisionDamage : 0.0;
     events.push_back({CombatEventType::Pushed, sourceId, target.id, from, target.body.feet, damage});
-    LoseHealth(state, target, sourceId, damage, events);
+    LoseHealth(state, target, sourceId, damage, 0.0, events);
 }
 
 bool IsInside(const HazardArea& hazard, const Vec3& point)
@@ -163,16 +216,11 @@ void EndEffectsOwnedBy(CombatState& state, int ownerId, CombatEvents& events)
         {
             unit.markedBy = kNoCreature;
         }
+        if (unit.challengedBy == ownerId)
+        {
+            unit.challengedBy = kNoCreature;
+        }
     }
-}
-
-bool HasClearReach(const CombatState& state, const Creature& from, const Creature& to)
-{
-    const Vec3 start = from.feet + Vec3{0.0, 0.0, 1.2};
-    const Vec3 offset = to.feet + Vec3{0.0, 0.0, 1.2} - start;
-    const std::optional<SweepHit> hit =
-        SweepSphere(state.world, start, NormalizeOr(offset, {1.0, 0.0, 0.0}), Length(offset), 0.0, from.id);
-    return !hit || (hit->kind == HitKind::Creature && hit->id == to.id);
 }
 
 bool IsHelpSpotFree(const CombatState& state, const Unit& downed)
@@ -180,6 +228,58 @@ bool IsHelpSpotFree(const CombatState& state, const Unit& downed)
     return std::none_of(state.world.creatures.begin(), state.world.creatures.end(),
         [&downed](const Creature& other) { return GapBetween(other, downed.body) < 0.0; });
 }
+}
+
+double FacingToward(const Vec3& from, const Vec3& to)
+{
+    return std::atan2(to.y - from.y, to.x - from.x) * 180.0 / kPi;
+}
+
+double DegreesBetween(double a, double b)
+{
+    return std::abs(std::remainder(a - b, 360.0));
+}
+
+MeleeContact CheckMeleeContact(const CombatState& state, const Creature& attacker, const Creature& target)
+{
+    const Vec3 start = attacker.feet + Vec3{0.0, 0.0, 1.2};
+    const Vec3 offset = target.feet + Vec3{0.0, 0.0, 1.2} - start;
+    const std::optional<SweepHit> hit =
+        SweepSphere(state.world, start, NormalizeOr(offset, {1.0, 0.0, 0.0}), Length(offset), 0.0, attacker.id);
+    if (!hit || (hit->kind == HitKind::Creature && hit->id == target.id))
+    {
+        return MeleeContact::Body;
+    }
+    return hit->kind == HitKind::Obstacle && hit->id == kFirstCarriedShieldId + target.id ? MeleeContact::CarriedShield
+                                                                                          : MeleeContact::Blocked;
+}
+
+bool IsTargetAllowed(const CombatState& state, const Unit& unit, const ActionSpec& action, int targetId)
+{
+    if (action.ignoresChallenge)
+    {
+        return true;
+    }
+    const Unit* challenger = FindUnit(state, unit.challengedBy);
+    if (challenger == nullptr || !challenger->standing || challenger->id == targetId)
+    {
+        return true;
+    }
+    const double gap = GapBetween(unit.body, challenger->body);
+    for (std::size_t i = 0; i < unit.spec.actions.size(); ++i)
+    {
+        const ActionSpec& option = unit.spec.actions[i];
+        if (!CanUseAction(state, unit, i) || gap > option.range)
+        {
+            continue;
+        }
+        if ((option.kind == ActionKind::Melee && CheckMeleeContact(state, unit.body, challenger->body) != MeleeContact::Blocked) ||
+            (option.kind == ActionKind::Projectile && FindAimPoint(state.world, unit.id, challenger->id)))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 double GapBetween(const Creature& a, const Creature& b)
@@ -229,9 +329,11 @@ CombatState StartCombat(const Arena& arena, const std::vector<UnitSpec>& party, 
             unit.team = team;
             unit.spec = specs[i];
             unit.health = specs[i].health;
+            unit.carriedShieldHealth = specs[i].carriedShieldHealth;
             unit.body = {unit.id, team, spots[i]};
             state.world.creatures.push_back(unit.body);
             state.units.push_back(unit);
+            Face(state, state.units.back(), team == kPartyTeam ? 0.0 : 180.0);
         }
     };
     place(party, arena.partySpots, kPartyTeam);
@@ -292,7 +394,7 @@ int StartNextTurn(CombatState& state, CombatEvents& events)
         {
             if (IsInside(hazard, unit.body.feet))
             {
-                LoseHealth(state, unit, hazard.ownerId, hazard.damage, events);
+                LoseHealth(state, unit, hazard.ownerId, hazard.damage, 0.0, events);
             }
         }
         if (unit.standing)
@@ -315,7 +417,7 @@ bool CanUseAction(const CombatState&, const Unit& unit, std::size_t actionIndex)
     return unit.actionPoints >= action.cost && !(action.oncePerTurn && used);
 }
 
-bool MoveUnit(CombatState& state, int unitId, const Vec3& destination, CombatEvents& events)
+bool MoveUnit(CombatState& state, int unitId, const Vec3& destination, CombatEvents& events, std::optional<double> endFacing)
 {
     Unit* unit = FindUnit(state, unitId);
     if (unit == nullptr || !unit->standing)
@@ -330,16 +432,36 @@ bool MoveUnit(CombatState& state, int unitId, const Vec3& destination, CombatEve
     }
     const Vec3 from = unit->body.feet;
     unit->movementLeft = std::max(0.0, unit->movementLeft - path.length);
+    unit->facingDegrees = endFacing.value_or(FacingToward(path.points[path.points.size() - 2], path.points.back()));
     SetFeet(state, *unit, path.points.back());
     events.push_back({CombatEventType::Moved, unitId, unitId, from, unit->body.feet, path.length, path.points});
+    events.push_back({CombatEventType::Turned, unitId, unitId, unit->body.feet, unit->body.feet, unit->facingDegrees});
 
     for (const HazardArea& hazard : state.hazards)
     {
         if (!IsInside(hazard, from) && CrossesHazard(hazard, path.points))
         {
-            LoseHealth(state, *unit, hazard.ownerId, hazard.damage, events);
+            LoseHealth(state, *unit, hazard.ownerId, hazard.damage, 0.0, events);
         }
     }
+    return true;
+}
+
+bool TurnUnit(CombatState& state, int unitId, double facingDegrees, CombatEvents& events)
+{
+    Unit* unit = FindUnit(state, unitId);
+    if (unit == nullptr || !unit->standing)
+    {
+        return false;
+    }
+    const double cost = DegreesBetween(unit->facingDegrees, facingDegrees) * kTurnCostPerDegree;
+    if (cost > unit->movementLeft + 1e-9)
+    {
+        return false;
+    }
+    unit->movementLeft = std::max(0.0, unit->movementLeft - cost);
+    Face(state, *unit, facingDegrees);
+    events.push_back({CombatEventType::Turned, unitId, unitId, unit->body.feet, unit->body.feet, facingDegrees});
     return true;
 }
 
@@ -367,6 +489,17 @@ bool UseAction(CombatState& state, int unitId, std::size_t actionIndex, const Ac
     }
     const ActionSpec& action = unit->spec.actions[actionIndex];
     Unit* targetUnit = FindUnit(state, target.unitId);
+    const bool isAttack = action.kind == ActionKind::Projectile || action.kind == ActionKind::Melee;
+    if (isAttack && !IsTargetAllowed(state, *unit, action, target.unitId))
+    {
+        return false;
+    }
+    // Attacking turns the unit toward its target for free. Turning back costs movement.
+    const auto faceTarget = [&](const Vec3& point)
+    {
+        Face(state, *unit, FacingToward(unit->body.feet, point));
+        events.push_back({CombatEventType::Turned, unitId, unitId, unit->body.feet, unit->body.feet, unit->facingDegrees});
+    };
     const auto pay = [&]
     {
         unit->actionPoints -= action.cost;
@@ -381,6 +514,7 @@ bool UseAction(CombatState& state, int unitId, std::size_t actionIndex, const Ac
     case ActionKind::Projectile:
     {
         pay();
+        faceTarget(target.point);
         const ShotSpec shot = ShotFor(state, *unit, action, target.unitId);
         for (int i = 0; i < action.count; ++i)
         {
@@ -392,6 +526,10 @@ bool UseAction(CombatState& state, int unitId, std::size_t actionIndex, const Ac
                 {
                     TakeHit(state, *struck, unitId, shot.damage, true, events);
                 }
+                else if (result.type == CombatEventType::ObstacleHit)
+                {
+                    HitCarriedShield(state, result.targetId, unitId, shot.damage, events);
+                }
             }
         }
         return true;
@@ -399,11 +537,22 @@ bool UseAction(CombatState& state, int unitId, std::size_t actionIndex, const Ac
     case ActionKind::Melee:
     {
         if (targetUnit == nullptr || !targetUnit->standing || targetUnit == unit ||
-            GapBetween(unit->body, targetUnit->body) > action.range || !HasClearReach(state, unit->body, targetUnit->body))
+            GapBetween(unit->body, targetUnit->body) > action.range)
+        {
+            return false;
+        }
+        const MeleeContact contact = CheckMeleeContact(state, unit->body, targetUnit->body);
+        if (contact == MeleeContact::Blocked)
         {
             return false;
         }
         pay();
+        faceTarget(targetUnit->body.feet);
+        if (contact == MeleeContact::CarriedShield)
+        {
+            HitCarriedShield(state, kFirstCarriedShieldId + targetUnit->id, unitId, action.damage * kBashingVsCarriedShield, events);
+            return true;
+        }
         const Vec3 offset = targetUnit->body.feet - unit->body.feet;
         const Vec3 direction = NormalizeOr({offset.x, offset.y, 0.0}, {1.0, 0.0, 0.0});
         events.push_back({CombatEventType::CreatureHit, unitId, targetUnit->id, unit->body.feet, targetUnit->body.feet, action.damage});
@@ -479,7 +628,19 @@ bool UseAction(CombatState& state, int unitId, std::size_t actionIndex, const Ac
         targetUnit->standing = true;
         targetUnit->health = targetUnit->spec.health * action.amount;
         state.world.creatures.push_back(targetUnit->body);
+        PlaceCarriedShield(state, *targetUnit);
         events.push_back({CombatEventType::HelpedUp, unitId, targetUnit->id, unit->body.feet, targetUnit->body.feet, targetUnit->health});
+        return true;
+    case ActionKind::Challenge:
+        pay();
+        for (Unit& other : state.units)
+        {
+            if (other.standing && other.team != unit->team && GapBetween(unit->body, other.body) <= action.radius)
+            {
+                other.challengedBy = unitId;
+                events.push_back({CombatEventType::Challenged, unitId, other.id, unit->body.feet, other.body.feet, 0.0});
+            }
+        }
         return true;
     }
     return false;

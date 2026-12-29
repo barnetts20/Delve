@@ -38,5 +38,5 @@ The program is `Runner/build/delve`, or `Runner\build\Release\delve.exe` with Vi
 | `delve test` | Runs the rules tests |
 | `delve hit-report` | Hit chance by Perception, distance and cover, as CSV |
 | `delve fight [seed]` | Plays one automated fight and prints what happens |
-| `delve fights [count] [party]` | Plays many automated fights and prints averages. The party is a list such as `defender,specialist,elementalist,doctor` |
+| `delve fights [count] [party] [enemies]` | Plays many automated fights and prints averages. Each side is a list such as `defender,specialist,elementalist,doctor` |
 | `delve speed` | Shots resolved per second |

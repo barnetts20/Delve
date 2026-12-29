@@ -193,6 +193,10 @@ std::optional<SweepHit> SweepSphere(const CollisionWorld& world, const Vec3& sta
 
     for (const Obstacle& obstacle : world.obstacles)
     {
+        if (ignoreCreatureId != kNoCreature && obstacle.ownerId == ignoreCreatureId)
+        {
+            continue;
+        }
         const double distance = SweepVsObstacle(start, direction, radius, obstacle);
         if (distance < bestDistance)
         {

@@ -25,6 +25,7 @@ struct Obstacle
     Vec3 center;
     Vec3 halfSize;
     double yawDegrees = 0.0;
+    int ownerId = -1; // a carried shield never blocks the creature holding it
 };
 
 enum class HitKind

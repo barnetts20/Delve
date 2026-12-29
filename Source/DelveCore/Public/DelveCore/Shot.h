@@ -36,6 +36,10 @@ enum class CombatEventType
     Died,
     HelpedUp,  // targetId is back with amount health
     Marked,
+    Challenged, // targetId must attack sourceId if it can
+    Turned,     // amount is the new facing in degrees
+    CarriedShieldHit,
+    CarriedShieldBroken,
     WallRaised, // targetId is the new obstacle
     WallLowered,
     HazardPlaced,

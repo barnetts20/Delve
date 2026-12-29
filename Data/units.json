@@ -1,12 +1,12 @@
 {
   "units": [
     {
-      "id": "defender", "health": 60, "moveMeters": 7, "perception": 8, "initiative": 8, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "defender", "health": 60, "moveMeters": 7, "perception": 8, "initiative": 8, "actionPoints": 3, "canBeHelpedUp": true, "armor": 3, "carriedShieldHealth": 60,
       "reaction": { "kind": "self", "reduction": 6 },
       "actions": [
         { "id": "heavyBlow", "kind": "melee", "cost": 1, "range": 0.8, "damage": 9, "push": 1.0 },
         { "id": "maceSwing", "kind": "melee", "cost": 1, "range": 1.0, "damage": 10 },
-        { "id": "shieldWall", "kind": "raiseWall", "cost": 1, "oncePerTurn": true, "range": 1.0, "radius": 0.9 },
+        { "id": "challenge", "kind": "challenge", "cost": 1, "oncePerTurn": true, "radius": 12 },
         { "id": "helpUp", "kind": "helpUp", "cost": 2, "range": 0.8, "amount": 0.25 }
       ]
     },

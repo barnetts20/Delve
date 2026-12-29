@@ -150,12 +150,14 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     reader.Choice<ActionKind>("kind", out.kind,
         {{"projectile", ActionKind::Projectile}, {"melee", ActionKind::Melee}, {"shield", ActionKind::Shield},
             {"mark", ActionKind::Mark}, {"raiseWall", ActionKind::RaiseWall}, {"hazard", ActionKind::Hazard},
-            {"helpUp", ActionKind::HelpUp}});
+            {"helpUp", ActionKind::HelpUp}, {"challenge", ActionKind::Challenge}});
     const bool attacks = out.kind == ActionKind::Projectile || out.kind == ActionKind::Melee || out.kind == ActionKind::Hazard;
-    const bool sized = out.kind == ActionKind::Hazard || out.kind == ActionKind::RaiseWall;
+    const bool sized =
+        out.kind == ActionKind::Hazard || out.kind == ActionKind::RaiseWall || out.kind == ActionKind::Challenge;
     reader.Whole("cost", out.cost, 1, 3, true);
     reader.Flag("oncePerTurn", out.oncePerTurn);
-    reader.Number("range", out.range, 0.1, 60.0, true);
+    reader.Flag("ignoresChallenge", out.ignoresChallenge);
+    reader.Number("range", out.range, 0.1, 60.0, out.kind != ActionKind::Challenge);
     reader.Number("damage", out.damage, 0.0, 1000.0, attacks);
     reader.Whole("count", out.count, 1, 50, false);
     reader.Number("coneScale", out.coneScale, 0.0, 10.0, false);
@@ -179,6 +181,8 @@ bool ReadUnit(const JsonValue& value, std::string_view source, UnitSpec& out, st
     reader.Number("perception", out.perception, 0.0, 100.0, true);
     reader.Number("initiative", out.initiative, 0.0, 100.0, true);
     reader.Whole("actionPoints", out.actionPoints, 1, 10, true);
+    reader.Number("armor", out.armor, 0.0, 1000.0, false);
+    reader.Number("carriedShieldHealth", out.carriedShieldHealth, 0.0, 100000.0, false);
     reader.Flag("canBeHelpedUp", out.canBeHelpedUp);
     if (const JsonValue* reaction = reader.Optional("reaction", JsonValue::Type::Object, "an object"))
     {

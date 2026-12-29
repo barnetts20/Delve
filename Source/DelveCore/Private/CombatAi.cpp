@@ -73,6 +73,46 @@ bool PrefersMelee(const Unit& unit)
     return melee >= ranged;
 }
 
+// Hitting a carried shield is worth something, but getting around it is worth more.
+double MeleeValue(const CombatState& state, const ActionSpec& action, const Creature& attacker, const Unit& target)
+{
+    switch (CheckMeleeContact(state, attacker, target.body))
+    {
+    case MeleeContact::Body: return ValueOfDamage(target, action.damage, action.damage);
+    case MeleeContact::CarriedShield: return action.damage * 0.4;
+    case MeleeContact::Blocked: break;
+    }
+    return 0.0;
+}
+
+// Where a carried shield does the most good: toward shooters with a view, and fighters close enough to charge.
+double BestFacing(const CombatState& state, const Unit& unit, const Vec3& feet)
+{
+    double best = unit.facingDegrees;
+    double bestCovered = -1.0;
+    for (int i = 0; i < 24; ++i)
+    {
+        const double facing = i * 15.0;
+        double covered = 0.0;
+        for (const Unit& other : state.units)
+        {
+            if (other.team == unit.team || !other.standing)
+            {
+                continue;
+            }
+            const double away = DegreesBetween(facing, FacingToward(feet, other.body.feet));
+            const double weight = other.challengedBy == unit.id ? 3.0 : 1.0;
+            covered += away < 50.0 ? weight * (1.0 - away / 100.0) : 0.0;
+        }
+        if (covered > bestCovered)
+        {
+            bestCovered = covered;
+            best = facing;
+        }
+    }
+    return best;
+}
+
 struct Spot
 {
     Vec3 feet;
@@ -81,7 +121,8 @@ struct Spot
     double nearestEnemy = 1e9;
 };
 
-Spot JudgeSpot(const CombatState& state, const Unit& unit, const Vec3& feet)
+// With onlyTarget set, attacks on anyone else are worth nothing.
+Spot JudgeSpot(const CombatState& state, const Unit& unit, const Vec3& feet, int onlyTarget = kNoCreature)
 {
     Spot spot;
     spot.feet = feet;
@@ -98,12 +139,16 @@ Spot JudgeSpot(const CombatState& state, const Unit& unit, const Vec3& feet)
         const double exposure = QuickExposure(state.world, feet, unit.id, other.body);
         spot.nearestEnemy = std::min(spot.nearestEnemy, gap);
         spot.danger += PrefersMelee(other) ? (gap < other.spec.moveMeters + 1.0 ? 0.5 : 0.0) : exposure;
+        if (onlyTarget != kNoCreature && other.id != onlyTarget)
+        {
+            continue;
+        }
         for (const ActionSpec& action : unit.spec.actions)
         {
             double value = 0.0;
-            if (action.kind == ActionKind::Melee && gap <= action.range && exposure > 0.0)
+            if (action.kind == ActionKind::Melee && gap <= action.range)
             {
-                value = ValueOfDamage(other, action.damage, action.damage);
+                value = MeleeValue(state, action, body, other);
             }
             else if (action.kind == ActionKind::Projectile && distance <= action.range)
             {
@@ -151,25 +196,39 @@ std::vector<Vec3> CandidateSpots(const CombatState& state, const Unit& unit, con
 void MoveToAttack(CombatState& state, Unit& unit, CombatEvents& events)
 {
     const WalkMap map(state.world, state.bounds, unit.id, unit.movementLeft);
+    const std::vector<Vec3> spots = CandidateSpots(state, unit, map);
     const bool melee = PrefersMelee(unit);
-    double bestScore = -1e9;
-    Vec3 best = unit.body.feet;
-    for (const Vec3& feet : CandidateSpots(state, unit, map))
+    const Unit* challenger = FindUnit(state, unit.challengedBy);
+
+    // A challenged unit looks for a way to attack its challenger first, and is free only if there is none.
+    const bool challenged = challenger != nullptr && challenger->standing;
+    for (const int onlyTarget : {challenged ? unit.challengedBy : kNoCreature, kNoCreature})
     {
-        const Spot spot = JudgeSpot(state, unit, feet);
-        double score = spot.attack * unit.actionPoints - spot.danger * kDangerWeight * (melee ? 0.3 : 1.0);
-        score -= 0.05 * Length(feet - unit.body.feet);
-        if (spot.attack <= 0.0)
+        double bestScore = -1e9;
+        double bestAttack = 0.0;
+        Vec3 best = unit.body.feet;
+        for (const Vec3& feet : spots)
         {
-            score = -100.0 - spot.nearestEnemy; // only better than other spots without an attack
+            const Spot spot = JudgeSpot(state, unit, feet, onlyTarget);
+            double score = spot.attack * unit.actionPoints - spot.danger * kDangerWeight * (melee ? 0.3 : 1.0);
+            score -= 0.05 * Length(feet - unit.body.feet);
+            if (spot.attack <= 0.0)
+            {
+                score = -100.0 - spot.nearestEnemy; // only better than other spots without an attack
+            }
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestAttack = spot.attack;
+                best = feet;
+            }
         }
-        if (score > bestScore)
+        if (bestAttack > 0.0 || onlyTarget == kNoCreature)
         {
-            bestScore = score;
-            best = feet;
+            MoveUnit(state, unit.id, best, events, BestFacing(state, unit, best));
+            return;
         }
     }
-    MoveUnit(state, unit.id, best, events);
 }
 
 void Retreat(CombatState& state, Unit& unit, CombatEvents& events)
@@ -190,7 +249,7 @@ void Retreat(CombatState& state, Unit& unit, CombatEvents& events)
             best = feet;
         }
     }
-    MoveUnit(state, unit.id, best, events);
+    MoveUnit(state, unit.id, best, events, BestFacing(state, unit, best));
 }
 
 struct Choice
@@ -228,7 +287,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
             {
             case ActionKind::Projectile:
             {
-                if (!enemy || !other.standing || gap > action.range)
+                if (!enemy || !other.standing || gap > action.range || !IsTargetAllowed(state, unit, action, other.id))
                 {
                     break;
                 }
@@ -255,10 +314,10 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 break;
             }
             case ActionKind::Melee:
-                if (enemy && other.standing && gap <= action.range)
+                if (enemy && other.standing && gap <= action.range && IsTargetAllowed(state, unit, action, other.id))
                 {
-                    Consider(best, (ValueOfDamage(other, action.damage, action.damage) + action.push) / action.cost, index,
-                        {other.id, other.body.feet});
+                    const double value = MeleeValue(state, action, unit.body, other);
+                    Consider(best, value > 0.0 ? (value + action.push) / action.cost : 0.0, index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::Shield:
@@ -300,6 +359,18 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 const bool alreadyBurning = std::any_of(state.hazards.begin(), state.hazards.end(), [&other](const HazardArea& hazard)
                     { return std::hypot(other.body.feet.x - hazard.center.x, other.body.feet.y - hazard.center.y) <= hazard.radius; });
                 Consider(best, alreadyBurning ? 0.0 : value / action.cost, index, {other.id, other.body.feet});
+                break;
+            }
+            case ActionKind::Challenge:
+            {
+                double value = 0.0;
+                for (const Unit& near : state.units)
+                {
+                    const bool reached = near.team != unit.team && near.standing && near.challengedBy == kNoCreature &&
+                        GapBetween(unit.body, near.body) <= action.radius;
+                    value += reached ? 7.0 : 0.0;
+                }
+                Consider(best, value / action.cost, index, {unit.id, unit.body.feet});
                 break;
             }
             case ActionKind::HelpUp:
@@ -393,6 +464,15 @@ void TakeAiTurn(CombatState& state, int unitId, RandomStream& previewRandom, Com
     if (isActive())
     {
         Retreat(state, unit, events);
+    }
+    // Attacking may have turned the shield away from the rest. Turn back if there is movement left.
+    if (isActive() && unit.carriedShieldHealth > 0.0)
+    {
+        const double facing = BestFacing(state, unit, unit.body.feet);
+        if (DegreesBetween(facing, unit.facingDegrees) > 20.0)
+        {
+            TurnUnit(state, unitId, facing, events);
+        }
     }
 }
 }

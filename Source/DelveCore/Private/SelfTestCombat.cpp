@@ -236,6 +236,95 @@ void MarksHelpOnlyOneTeam(TestContext& test)
     test.IsNear(ShotFor(state, *FindUnit(state, 2), shoot, 3).coneHalfAngleDegrees, 4.0, 1e-9, "the mark ends on the marker's next turn");
 }
 
+void CarriedShieldsCoverTheFront(TestContext& test)
+{
+    // The shooter stands in front of a shield bearer, who has an ally right behind.
+    UnitSpec bearer = MakeUnit(1, {});
+    bearer.carriedShieldHealth = 15.0;
+    CombatState state = StartCombat(EmptyArena({{2.0, 5.0, 0.0}}, {{10.0, 5.0, 0.0}, {11.2, 5.0, 0.0}}),
+        {MakeUnit(10, {MakeAction(ActionKind::Projectile, 30.0, 10.0)})}, {bearer, MakeUnit(0, {})}, PerfectAim(), 1);
+    CombatEvents events;
+    StartNextTurn(state, events);
+    const ActionTarget chest{2, {10.0, 5.0, 1.0}};
+    test.IsNear(FindUnit(state, 2)->facingDegrees, 180.0, 1e-9, "enemies start facing the party");
+    UseAction(state, 1, 0, chest, events);
+    test.IsNear(FindUnit(state, 2)->health, 30.0, 0.0, "a shot at the front hits the shield");
+    test.IsNear(FindUnit(state, 2)->carriedShieldHealth, 5.0, 1e-9, "and damages it");
+    const auto aim = FindAimPoint(state.world, 1, 2);
+    test.IsTrue(aim && aim->exposure < 0.5, "most of the bearer is covered");
+    UseAction(state, 1, 0, chest, events);
+    test.IsTrue(CountEvents(events, CombatEventType::CarriedShieldBroken) == 1, "a second hit breaks it");
+    UseAction(state, 1, 0, chest, events);
+    test.IsNear(FindUnit(state, 2)->health, 20.0, 1e-9, "a broken shield stops nothing");
+
+    CombatState behind = StartCombat(EmptyArena({{2.0, 5.0, 0.0}}, {{10.0, 5.0, 0.0}}),
+        {MakeUnit(10, {MakeAction(ActionKind::Projectile, 30.0, 10.0)})}, {bearer}, PerfectAim(), 1);
+    StartNextTurn(behind, events);
+    StartNextTurn(behind, events);
+    test.IsTrue(TurnUnit(behind, 2, 0.0, events), "the bearer turns its back");
+    test.IsNear(FindUnit(behind, 2)->movementLeft, 4.0, 1e-9, "a half turn costs 2 m");
+    StartNextTurn(behind, events);
+    UseAction(behind, 1, 0, chest, events);
+    test.IsNear(FindUnit(behind, 2)->health, 20.0, 1e-9, "a shot in the back gets past the shield");
+}
+
+void ShieldsNeverBlockTheirOwner(TestContext& test)
+{
+    UnitSpec bearer = MakeUnit(10, {MakeAction(ActionKind::Projectile, 30.0, 10.0)});
+    bearer.carriedShieldHealth = 50.0;
+    CombatState state = StartCombat(EmptyArena({{2.0, 5.0, 0.0}}, {{10.0, 5.0, 0.0}}), {bearer}, {MakeUnit(1, {})}, PerfectAim(), 1);
+    CombatEvents events;
+    StartNextTurn(state, events);
+    UseAction(state, 1, 0, {2, {10.0, 5.0, 0.9}}, events);
+    test.IsNear(FindUnit(state, 2)->health, 20.0, 1e-9, "the bearer shoots past their own shield");
+    test.IsTrue(MoveUnit(state, 1, {6.0, 5.0, 0.0}, events), "and walks forward with it");
+    test.IsTrue(MoveUnit(state, 1, {6.0, 6.0, 0.0}, events, -90.0), "and picks a facing at the end of a move");
+    test.IsNear(FindUnit(state, 1)->facingDegrees, -90.0, 1e-9, "which costs nothing extra");
+    test.IsTrue(!TurnUnit(state, 1, 90.0, events), "a turn without enough movement left is refused");
+}
+
+void ArmorFavorsHeavyHits(TestContext& test)
+{
+    UnitSpec plated = MakeUnit(1, {});
+    plated.armor = 2.0;
+    ActionSpec pellets = MakeAction(ActionKind::Projectile, 30.0, 2.0);
+    pellets.count = 5;
+    CombatState state = StartCombat(EmptyArena({{2.0, 5.0, 0.0}}, {{10.0, 5.0, 0.0}}),
+        {MakeUnit(10, {MakeAction(ActionKind::Projectile, 30.0, 10.0), pellets})}, {plated}, PerfectAim(), 1);
+    CombatEvents events;
+    StartNextTurn(state, events);
+    const ActionTarget target{2, {10.0, 5.0, 0.9}};
+    UseAction(state, 1, 0, target, events);
+    test.IsNear(FindUnit(state, 2)->health, 22.0, 1e-9, "one 10-damage hit loses 2 to armor");
+    UseAction(state, 1, 1, target, events);
+    test.IsNear(FindUnit(state, 2)->health, 19.5, 1e-9, "five 2-damage pellets get only a quarter through");
+}
+
+void ChallengesForceAttacks(TestContext& test)
+{
+    ActionSpec challenge = MakeAction(ActionKind::Challenge, 0.0, 0.0);
+    challenge.radius = 6.0;
+    Arena arena = EmptyArena({{5.0, 5.0, 0.0}, {5.0, 7.0, 0.0}}, {{10.0, 5.0, 0.0}, {18.0, 5.0, 0.0}});
+    const UnitSpec shooter = MakeUnit(5, {MakeAction(ActionKind::Projectile, 30.0, 5.0)});
+    CombatState state = StartCombat(arena, {MakeUnit(10, {challenge}), MakeUnit(1, {})}, {shooter, shooter}, PerfectAim(), 1);
+    CombatEvents events;
+    StartNextTurn(state, events);
+    test.IsTrue(UseAction(state, 1, 0, {1, {}}, events) && CountEvents(events, CombatEventType::Challenged) == 1, "only enemies in range are challenged");
+    StartNextTurn(state, events);
+    test.IsTrue(!UseAction(state, 3, 0, {2, {5.0, 7.0, 0.9}}, events), "a challenged enemy can't attack someone else");
+    ActionSpec special = shooter.actions[0];
+    special.ignoresChallenge = true;
+    test.IsTrue(IsTargetAllowed(state, *FindUnit(state, 3), special, 2), "unless the ability ignores challenges");
+    test.IsTrue(UseAction(state, 3, 0, {1, {5.0, 5.0, 0.9}}, events), "but can attack the challenger");
+    state.world.obstacles.push_back({50, {7.0, 4.0, 1.5}, {0.2, 1.9, 1.5}});
+    test.IsTrue(UseAction(state, 3, 0, {2, {5.0, 7.0, 0.9}}, events), "with no view of the challenger, it is free again");
+    StartNextTurn(state, events);
+    test.IsTrue(IsTargetAllowed(state, *FindUnit(state, 4), shooter.actions[0], 2), "an enemy out of range was never bound");
+    StartNextTurn(state, events);
+    StartNextTurn(state, events);
+    test.IsTrue(FindUnit(state, 3)->challengedBy == kNoCreature, "the challenge ends on the challenger's next turn");
+}
+
 void AutomatedFightsAreSound(TestContext& test)
 {
     ActionSpec blow = MakeAction(ActionKind::Melee, 0.8, 8.0);
@@ -314,6 +403,10 @@ void AddCombatTests(std::vector<SelfTestEntry>& entries)
     entries.push_back({"Hazards burn on turn start and crossing", HazardsBurnOnTurnStartAndCrossing});
     entries.push_back({"Downed units can be helped up", DownedUnitsCanBeHelpedUp});
     entries.push_back({"Marks help only one team", MarksHelpOnlyOneTeam});
+    entries.push_back({"Carried shields cover the front", CarriedShieldsCoverTheFront});
+    entries.push_back({"Shields never block their owner", ShieldsNeverBlockTheirOwner});
+    entries.push_back({"Armor favors heavy hits", ArmorFavorsHeavyHits});
+    entries.push_back({"Challenges force attacks", ChallengesForceAttacks});
     entries.push_back({"Automated fights are sound", AutomatedFightsAreSound});
     entries.push_back({"Unit data is checked", UnitDataIsChecked});
 }
