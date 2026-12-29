@@ -6,6 +6,8 @@
 #include "DelveCore/Shot.h"
 #include "DelveCore/TestRoom.h"
 
+#include "SelfTestContext.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -13,34 +15,6 @@ namespace delve
 {
 namespace
 {
-class TestContext
-{
-public:
-    explicit TestContext(std::vector<std::string>& inFailures)
-        : failures(inFailures)
-    {
-    }
-
-    void IsTrue(bool condition, const std::string& what)
-    {
-        if (!condition)
-        {
-            failures.push_back(what);
-        }
-    }
-
-    void IsNear(double actual, double expected, double tolerance, const std::string& what)
-    {
-        if (!(std::abs(actual - expected) <= tolerance))
-        {
-            failures.push_back(what + ": expected " + std::to_string(expected) + ", got " + std::to_string(actual));
-        }
-    }
-
-private:
-    std::vector<std::string>& failures;
-};
-
 // Slow but obviously correct: how far a point is from a shape's surface (0 when inside).
 double DistanceToCreature(const Vec3& point, const Creature& creature)
 {
@@ -307,12 +281,7 @@ void AccuracyLoadsAndNarrowsTheCone(TestContext& test)
 
 std::vector<SelfTestResult> RunSelfTests()
 {
-    struct Entry
-    {
-        const char* name;
-        void (*run)(TestContext&);
-    };
-    const Entry entries[] = {
+    std::vector<SelfTestEntry> entries = {
         {"Sweep hits known distances", SweepHitsKnownDistances},
         {"Sweep matches a slow reference method", SweepMatchesSlowMethod},
         {"Random streams are fixed and separate", RandomStreamsAreFixedAndSeparate},
@@ -322,9 +291,10 @@ std::vector<SelfTestResult> RunSelfTests()
         {"Preview never touches combat", PreviewNeverTouchesCombat},
         {"Accuracy loads from JSON and narrows the cone", AccuracyLoadsAndNarrowsTheCone},
     };
+    AddCombatTests(entries);
 
     std::vector<SelfTestResult> results;
-    for (const Entry& entry : entries)
+    for (const SelfTestEntry& entry : entries)
     {
         SelfTestResult& result = results.emplace_back();
         result.name = entry.name;

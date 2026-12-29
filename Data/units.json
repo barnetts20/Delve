@@ -1,0 +1,58 @@
+{
+  "units": [
+    {
+      "id": "defender", "health": 60, "moveMeters": 7, "perception": 8, "initiative": 8, "actionPoints": 3, "canBeHelpedUp": true,
+      "reaction": { "kind": "self", "reduction": 6 },
+      "actions": [
+        { "id": "heavyBlow", "kind": "melee", "cost": 1, "range": 0.8, "damage": 9, "push": 1.0 },
+        { "id": "maceSwing", "kind": "melee", "cost": 1, "range": 1.0, "damage": 10 },
+        { "id": "shieldWall", "kind": "raiseWall", "cost": 1, "oncePerTurn": true, "range": 1.0, "radius": 0.9 },
+        { "id": "helpUp", "kind": "helpUp", "cost": 2, "range": 0.8, "amount": 0.25 }
+      ]
+    },
+    {
+      "id": "specialist", "health": 42, "moveMeters": 9, "perception": 14, "initiative": 14, "actionPoints": 3, "canBeHelpedUp": true,
+      "reaction": { "kind": "selfProjectile", "reduction": 6 },
+      "actions": [
+        { "id": "snapShot", "kind": "projectile", "cost": 1, "range": 15, "damage": 11, "coneScale": 1.2 },
+        { "id": "rifleBurst", "kind": "projectile", "cost": 1, "range": 40, "damage": 3.5, "count": 3 },
+        { "id": "mark", "kind": "mark", "cost": 1, "oncePerTurn": true, "range": 40 },
+        { "id": "helpUp", "kind": "helpUp", "cost": 2, "range": 0.8, "amount": 0.25 }
+      ]
+    },
+    {
+      "id": "elementalist", "health": 34, "moveMeters": 8, "perception": 10, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
+      "reaction": { "kind": "self", "reduction": 4 },
+      "actions": [
+        { "id": "forceBolt", "kind": "projectile", "cost": 1, "range": 25, "damage": 11, "coneScale": 0.8 },
+        { "id": "staffBolt", "kind": "projectile", "cost": 1, "range": 30, "damage": 10, "coneScale": 0.7 },
+        { "id": "residue", "kind": "hazard", "cost": 1, "oncePerTurn": true, "range": 12, "damage": 6, "radius": 1.5, "rounds": 2 },
+        { "id": "helpUp", "kind": "helpUp", "cost": 2, "range": 0.8, "amount": 0.25 }
+      ]
+    },
+    {
+      "id": "doctor", "health": 38, "moveMeters": 8, "perception": 10, "initiative": 10, "actionPoints": 3, "canBeHelpedUp": true,
+      "reaction": { "kind": "selfOrAlly", "reduction": 5, "range": 5 },
+      "actions": [
+        { "id": "arc", "kind": "projectile", "cost": 1, "range": 6, "damage": 11, "coneScale": 0.5 },
+        { "id": "pistolShot", "kind": "projectile", "cost": 1, "range": 25, "damage": 9 },
+        { "id": "fieldDressing", "kind": "shield", "cost": 1, "oncePerTurn": true, "range": 6, "amount": 8 },
+        { "id": "helpUp", "kind": "helpUp", "cost": 2, "range": 0.8, "amount": 0.25 }
+      ]
+    },
+    {
+      "id": "brute", "health": 95, "moveMeters": 8, "perception": 6, "initiative": 9, "actionPoints": 2,
+      "actions": [
+        { "id": "slam", "kind": "melee", "cost": 1, "range": 0.8, "damage": 5, "push": 0.5 }
+      ]
+    },
+    {
+      "id": "gunner", "health": 65, "moveMeters": 7, "perception": 9, "initiative": 12, "actionPoints": 2,
+      "actions": [
+        { "id": "scrapRifle", "kind": "projectile", "cost": 1, "range": 40, "damage": 5 }
+      ]
+    }
+  ],
+  "testParty": ["defender", "specialist", "elementalist", "doctor"],
+  "testEnemies": ["brute", "brute", "gunner", "gunner", "gunner"]
+}

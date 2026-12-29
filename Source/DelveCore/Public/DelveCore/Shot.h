@@ -23,7 +23,23 @@ enum class CombatEventType
     ShotFired,
     CreatureHit,
     ObstacleHit,
-    ShotMissed // reached its full range without touching anything
+    ShotMissed, // reached its full range without touching anything
+
+    RoundStarted,
+    TurnStarted,
+    Moved,     // the path is in points, its length in amount
+    Pushed,    // from and to; amount is damage from hitting something
+    Reacted,   // targetId reduced a hit by amount
+    Shielded,  // targetId gained amount shield
+    Damaged,   // targetId lost amount health, after shields and reactions
+    Downed,    // out of the fight, but can be helped up
+    Died,
+    HelpedUp,  // targetId is back with amount health
+    Marked,
+    WallRaised, // targetId is the new obstacle
+    WallLowered,
+    HazardPlaced,
+    HazardEnded
 };
 
 // The resolver's only output. Playback, statistics and tests all read this list.
@@ -35,6 +51,7 @@ struct CombatEvent
     Vec3 from;
     Vec3 to;
     double amount = 0.0;
+    std::vector<Vec3> points = {}; // only for Moved
 };
 
 struct AimSolution

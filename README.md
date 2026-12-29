@@ -29,10 +29,14 @@ cmake -S Runner -B Runner/build
 cmake --build Runner/build --config Release
 ```
 
+Units, their actions and the test fight are in `Data/units.json`. Accuracy is in `Data/aim.json`. Change a number and run again; nothing needs rebuilding.
+
 The program is `Runner/build/delve`, or `Runner\build\Release\delve.exe` with Visual Studio.
 
 | Command | What it does |
 | --- | --- |
 | `delve test` | Runs the rules tests |
 | `delve hit-report` | Hit chance by Perception, distance and cover, as CSV |
+| `delve fight [seed]` | Plays one automated fight and prints what happens |
+| `delve fights [count] [party]` | Plays many automated fights and prints averages. The party is a list such as `defender,specialist,elementalist,doctor` |
 | `delve speed` | Shots resolved per second |
