@@ -167,8 +167,13 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     const bool sized = isOneOf({ActionKind::Hazard, ActionKind::RaiseWall, ActionKind::Challenge, ActionKind::Blast,
         ActionKind::Suppress, ActionKind::Sanctuary});
     const bool isRanged = !isOneOf({ActionKind::Challenge, ActionKind::Rush, ActionKind::Sanctuary});
-    reader.Whole("cost", out.cost, 1, 3, true);
+    reader.Whole("cost", out.cost, 0, 3, true);
     reader.Flag("oncePerTurn", out.oncePerTurn);
+    reader.Flag("followsAttack", out.followsAttack);
+    if (out.cost == 0 && !out.oncePerTurn)
+    {
+        return reader.Fail(value.line, "a free action must be \"oncePerTurn\"");
+    }
     reader.Flag("ignoresChallenge", out.ignoresChallenge);
     reader.Whole("usesPerFight", out.usesPerFight, 1, 100, false);
     reader.Number("range", out.range, 0.1, 60.0, isRanged);
@@ -182,8 +187,10 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     reader.Number("arcDegrees", out.arcDegrees, 0.0, 360.0, false);
     reader.Number("behindScale", out.behindScale, 1.0, 10.0, false);
     reader.Flag("ignoresArmor", out.ignoresArmor);
-    reader.Number("lingerDamage", out.lingerDamage, 0.0, 1000.0, false);
-    reader.Whole("lingerTurns", out.lingerTurns, 1, 20, out.lingerDamage > 0.0);
+    reader.Number("lingerShare", out.lingerShare, 0.0, 10.0, false);
+    reader.Whole("lingerTurns", out.lingerTurns, 1, 20, out.lingerShare > 0.0);
+    reader.Number("absorbedShare", out.absorbedShare, 0.0, 1.0, false);
+    reader.Number("streakShare", out.streakShare, 0.0, 10.0, false);
     reader.Number("aimPenalty", out.aimPenalty, 1.0, 10.0, out.kind == ActionKind::Suppress);
     reader.Number("moveScale", out.moveScale, 0.0, 1.0, false);
     reader.Flag("needsCover", out.needsCover);
@@ -215,19 +222,22 @@ void ReadNames(ObjectReader& reader, std::string_view name, std::vector<std::str
     }
 }
 
-bool ReadReaction(ObjectReader& owner, std::string_view source, ReactionSpec& out, std::string& error)
+bool ReadReaction(ObjectReader& owner, std::string_view source, std::optional<ReactionSpec>& out, std::string& error)
 {
     const JsonValue* reaction = owner.Optional("reaction", JsonValue::Type::Object, "an object");
     if (reaction == nullptr)
     {
         return owner.Ok();
     }
+    ReactionSpec read;
     ObjectReader reader(*reaction, source, error);
-    reader.Choice<ReactionKind>("kind", out.kind,
-        {{"self", ReactionKind::Self}, {"selfProjectile", ReactionKind::SelfProjectile},
-            {"selfOrAlly", ReactionKind::SelfOrAlly}});
-    reader.Number("reduction", out.reduction, 0.0, 1000.0, true);
-    reader.Number("range", out.range, 0.0, 60.0, out.kind == ReactionKind::SelfOrAlly);
+    reader.Text("id", read.id);
+    reader.Choice<ReactionKind>("kind", read.kind,
+        {{"self", ReactionKind::Self}, {"selfProjectile", ReactionKind::SelfProjectile}, {"selfOrAlly", ReactionKind::SelfOrAlly},
+            {"block", ReactionKind::Block}, {"opportunity", ReactionKind::Opportunity}});
+    reader.Number("reduction", read.reduction, 0.0, 1000.0, read.kind != ReactionKind::Opportunity);
+    reader.Number("range", read.range, 0.0, 60.0, read.kind == ReactionKind::SelfOrAlly);
+    out = read;
     return reader.Finish();
 }
 
@@ -258,7 +268,17 @@ bool ReadItem(const JsonValue& value, std::string_view source, ItemSpec& out, st
         }
         out.action.id = out.id;
     }
-    return reader.Finish();
+    if (const JsonValue* extras = reader.Optional("extraActions", JsonValue::Type::Array, "a list"))
+    {
+        for (const JsonValue& extra : extras->items)
+        {
+            if (!ReadAction(extra, source, out.extraActions.emplace_back(), error))
+            {
+                return false;
+            }
+        }
+    }
+    return ReadReaction(reader, source, out.reaction, error) && reader.Finish();
 }
 
 bool ReadClass(const JsonValue& value, std::string_view source, ClassSpec& out, std::string& error)
@@ -271,6 +291,16 @@ bool ReadClass(const JsonValue& value, std::string_view source, ClassSpec& out, 
     reader.Text("id", out.id);
     ReadNames(reader, "proficiencies", out.proficiencies);
     ReadNames(reader, "slots", out.slots);
+    if (const JsonValue* actions = reader.Optional("actions", JsonValue::Type::Array, "a list"))
+    {
+        for (const JsonValue& action : actions->items)
+        {
+            if (!ReadAction(action, source, out.actions.emplace_back(), error))
+            {
+                return false;
+            }
+        }
+    }
     return ReadReaction(reader, source, out.reaction, error) && reader.Finish();
 }
 
@@ -290,7 +320,11 @@ bool ReadUnit(const JsonValue& value, std::string_view source, const UnitCatalog
             return reader.Fail(className->line, "unknown class \"" + className->text + "\"");
         }
         out.classId = base->id;
-        out.reaction = base->reaction;
+        if (base->reaction)
+        {
+            out.reactions.push_back(*base->reaction);
+        }
+        out.actions = base->actions;
         out.proficiencies = base->proficiencies;
         out.slots = base->slots;
     }
@@ -305,9 +339,14 @@ bool ReadUnit(const JsonValue& value, std::string_view source, const UnitCatalog
     reader.Number("carriedShieldHealth", out.carriedShieldHealth, 0.0, 100000.0, false);
     reader.Flag("canBeHelpedUp", out.canBeHelpedUp);
     reader.Flag("isConstruct", out.isConstruct);
-    if (!ReadReaction(reader, source, out.reaction, error))
+    std::optional<ReactionSpec> own;
+    if (!ReadReaction(reader, source, own, error))
     {
         return false;
+    }
+    if (own)
+    {
+        out.reactions.push_back(*own);
     }
     if (const JsonValue* actions = reader.Required("actions", JsonValue::Type::Array, "a list"))
     {
@@ -371,7 +410,13 @@ bool Equip(UnitSpec& unit, const ItemSpec& item)
         unit.armor -= worn.armor;
         unit.carriedShieldHealth -= worn.carriedShieldHealth;
         unit.moveMeters -= worn.moveMeters;
-        std::erase_if(unit.actions, [&worn](const ActionSpec& action) { return worn.hasAction && action.id == worn.id; });
+        std::erase_if(unit.actions, [&worn](const ActionSpec& action)
+        {
+            return (worn.hasAction && action.id == worn.id) || std::any_of(worn.extraActions.begin(), worn.extraActions.end(),
+                [&action](const ActionSpec& extra) { return extra.id == action.id; });
+        });
+        std::erase_if(unit.reactions,
+            [&worn](const ReactionSpec& reaction) { return worn.reaction && worn.reaction->id == reaction.id; });
         unit.equipment.erase(unit.equipment.begin() + static_cast<std::ptrdiff_t>(i));
     }
     unit.armor += item.armor;
@@ -380,6 +425,11 @@ bool Equip(UnitSpec& unit, const ItemSpec& item)
     if (item.hasAction)
     {
         unit.actions.push_back(item.action);
+    }
+    unit.actions.insert(unit.actions.end(), item.extraActions.begin(), item.extraActions.end());
+    if (item.reaction)
+    {
+        unit.reactions.push_back(*item.reaction);
     }
     unit.equipment.push_back(item);
     unit.equipment.back().slot = slot;

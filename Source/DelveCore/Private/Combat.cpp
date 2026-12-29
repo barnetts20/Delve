@@ -113,15 +113,16 @@ void TakeDown(CombatState& state, Unit& unit, int sourceId, CombatEvents& events
 // Armor only counts against hits, not against fire or falling into something.
 // Returns the health lost.
 double LoseHealth(CombatState& state, Unit& target, int sourceId, double damage, double armor, CombatEvents& events,
-    bool ignoresShield = false)
+    double absorbedShare = 1.0)
 {
     if (!target.standing || damage <= 0.0)
     {
         return 0.0;
     }
     Reveal(target, events);
-    const double absorbed = ignoresShield ? 0.0 : std::min(target.shield, damage);
-    target.shield -= absorbed;
+    // With a share of a half, every point of damage uses up two points of shield.
+    const double absorbed = std::min(target.shield * absorbedShare, damage);
+    target.shield -= absorbedShare > 0.0 ? absorbed / absorbedShare : 0.0;
     const double past = damage - absorbed;
     const double lost = std::min(target.health, std::max(past - armor, past * kArmorAlwaysLetsThrough));
     target.health -= lost;
@@ -133,22 +134,32 @@ double LoseHealth(CombatState& state, Unit& target, int sourceId, double damage,
     return lost;
 }
 
-bool CanReactTo(const Unit& reactor, const Unit& target, bool isProjectile)
+// The most this unit could take off a hit on the target right now.
+double BestReduction(const Unit& reactor, const Unit& target, bool isProjectile)
 {
     if (!reactor.standing || !reactor.reactionReady || reactor.team != target.team)
     {
-        return false;
+        return 0.0;
     }
-    switch (reactor.spec.reaction.kind)
+    const bool isSelf = reactor.id == target.id;
+    double best = 0.0;
+    for (const ReactionSpec& reaction : reactor.spec.reactions)
     {
-    case ReactionKind::None: return false;
-    case ReactionKind::Self: return reactor.id == target.id;
-    case ReactionKind::SelfProjectile: return reactor.id == target.id && isProjectile;
-    case ReactionKind::SelfOrAlly:
-        return reactor.id == target.id ||
-            (!target.spec.isConstruct && GapBetween(reactor.body, target.body) <= reactor.spec.reaction.range);
+        bool applies = false;
+        switch (reaction.kind)
+        {
+        case ReactionKind::None:
+        case ReactionKind::Opportunity: break;
+        case ReactionKind::Self: applies = isSelf; break;
+        case ReactionKind::SelfProjectile: applies = isSelf && isProjectile; break;
+        case ReactionKind::Block: applies = isSelf && reactor.carriedShieldHealth > 0.0; break;
+        case ReactionKind::SelfOrAlly:
+            applies = isSelf || (!target.spec.isConstruct && GapBetween(reactor.body, target.body) <= reaction.range);
+            break;
+        }
+        best = applies ? std::max(best, reaction.reduction) : best;
     }
-    return false;
+    return best;
 }
 
 // Reactions are automatic for now: the target's own first, then a nearby ally's.
@@ -163,26 +174,27 @@ double TakeHit(CombatState& state, Unit& target, int sourceId, const ActionSpec&
             sheltered = std::max(sheltered, area.reduction);
         }
     }
-    damage = std::max(0.0, damage - sheltered);
+    damage = std::max(0.0, damage - sheltered * action.absorbedShare);
 
     const bool isProjectile = action.kind == ActionKind::Projectile || action.kind == ActionKind::Blast;
-    Unit* reactor = CanReactTo(target, target, isProjectile) ? &target : nullptr;
+    Unit* reactor = BestReduction(target, target, isProjectile) > 0.0 ? &target : nullptr;
     for (Unit& unit : state.units)
     {
-        if (reactor == nullptr && CanReactTo(unit, target, isProjectile))
+        if (reactor == nullptr && BestReduction(unit, target, isProjectile) > 0.0)
         {
             reactor = &unit;
         }
     }
     if (reactor != nullptr && damage > 0.0)
     {
-        const double reduced = std::min(damage, reactor->spec.reaction.reduction);
+        const double reduced = std::min(damage, BestReduction(*reactor, target, isProjectile) * action.absorbedShare);
         reactor->reactionReady = false;
         damage -= reduced;
         events.push_back({CombatEventType::Reacted, reactor->id, target.id, reactor->body.feet, target.body.feet, reduced});
     }
     const bool isMind = action.kind == ActionKind::Mind;
-    return LoseHealth(state, target, sourceId, damage, isMind || action.ignoresArmor ? 0.0 : target.spec.armor, events, isMind);
+    return LoseHealth(state, target, sourceId, damage, isMind || action.ignoresArmor ? 0.0 : target.spec.armor * action.absorbedShare, events,
+        isMind ? 0.0 : action.absorbedShare);
 }
 
 void Hinder(Unit& target, int sourceId, double aimPenalty, double moveScale, CombatEvents& events)
@@ -201,10 +213,11 @@ void Strike(CombatState& state, Unit& target, int sourceId, const ActionSpec& ac
     {
         return;
     }
-    if (action.lingerDamage > 0.0 && action.lingerTurns > 0)
+    if (action.lingerShare > 0.0 && action.lingerTurns > 0)
     {
-        target.lingering.push_back({sourceId, action.lingerDamage, action.lingerTurns});
-        events.push_back({CombatEventType::Lingering, sourceId, target.id, target.body.feet, target.body.feet, action.lingerDamage});
+        const double perTurn = lost * action.lingerShare / action.lingerTurns;
+        target.lingering.push_back({sourceId, perTurn, action.lingerTurns});
+        events.push_back({CombatEventType::Lingering, sourceId, target.id, target.body.feet, target.body.feet, perTurn});
     }
     if (action.aimPenalty > 1.0 || action.moveScale < 1.0)
     {
@@ -234,6 +247,32 @@ void Push(CombatState& state, Unit& target, int sourceId, const Vec3& direction,
     const double damage = hit ? kPushCollisionDamage : 0.0;
     events.push_back({CombatEventType::Pushed, sourceId, target.id, from, target.body.feet, damage});
     LoseHealth(state, target, sourceId, damage, 0.0, events);
+}
+
+void SwingAt(CombatState& state, Unit& attacker, const ActionSpec& action, int targetId, CombatEvents& events)
+{
+    attacker.streak = attacker.streakTarget == targetId ? attacker.streak + 1 : 0;
+    attacker.streakTarget = targetId;
+    const double base = HitDamage(attacker, action) * (1.0 + action.streakShare * attacker.streak);
+    for (const int reachedId : MeleeTargets(state, attacker.body, action, targetId))
+    {
+        Unit& struck = *FindUnit(state, reachedId);
+        const MeleeContact contact = CheckMeleeContact(state, attacker.body, struck.body);
+        if (contact == MeleeContact::CarriedShield)
+        {
+            HitCarriedShield(state, kFirstCarriedShieldId + struck.id, attacker.id, base * kBashingVsCarriedShield, events);
+        }
+        if (contact != MeleeContact::Body || !struck.standing)
+        {
+            continue;
+        }
+        const double damage = base * (IsBehind(struck, attacker.body.feet) ? action.behindScale : 1.0);
+        const Vec3 offset = struck.body.feet - attacker.body.feet;
+        const Vec3 direction = NormalizeOr({offset.x, offset.y, 0.0}, {1.0, 0.0, 0.0});
+        events.push_back({CombatEventType::CreatureHit, attacker.id, struck.id, attacker.body.feet, struck.body.feet, damage});
+        Strike(state, struck, attacker.id, action, damage, events);
+        Push(state, struck, attacker.id, direction, action.push, events);
+    }
 }
 
 bool IsInside(const HazardArea& hazard, const Vec3& point)
@@ -297,6 +336,97 @@ void EndEffectsOwnedBy(CombatState& state, int ownerId, CombatEvents& events)
             unit.moveScale = 1.0;
         }
     }
+}
+
+struct Departure
+{
+    int watcherId = kNoCreature;
+    double distance = 0.0; // along the path, at the last point still within reach
+};
+
+std::vector<Vec3> CutPath(const std::vector<Vec3>& points, double distance)
+{
+    std::vector<Vec3> cut{points.front()};
+    for (std::size_t i = 0; i + 1 < points.size(); ++i)
+    {
+        const double length = Length(points[i + 1] - points[i]);
+        if (distance <= length)
+        {
+            cut.push_back(length > 0.0 ? points[i] + (points[i + 1] - points[i]) * (distance / length) : points[i]);
+            break;
+        }
+        distance -= length;
+        cut.push_back(points[i + 1]);
+    }
+    return cut;
+}
+
+// The rest of a path, after walking some of it.
+std::vector<Vec3> RestOfPath(const std::vector<Vec3>& points, double walked)
+{
+    std::vector<Vec3> rest{CutPath(points, walked).back()};
+    double reached = 0.0;
+    for (std::size_t i = 0; i + 1 < points.size(); ++i)
+    {
+        reached += Length(points[i + 1] - points[i]);
+        if (reached > walked + 1e-9)
+        {
+            rest.push_back(points[i + 1]);
+        }
+    }
+    return rest;
+}
+
+// Where a path takes the mover out of reach of enemies that would strike at it, in order.
+std::vector<Departure> FindDepartures(const CombatState& state, const Unit& mover, const std::vector<Vec3>& points)
+{
+    constexpr double kStep = 0.1;
+    std::vector<Departure> found;
+    double total = 0.0;
+    for (std::size_t i = 0; i + 1 < points.size(); ++i)
+    {
+        total += Length(points[i + 1] - points[i]);
+    }
+    for (const Unit& watcher : state.units)
+    {
+        const ActionSpec* swing = watcher.team != mover.team && !mover.hidden ? OpportunityAttack(watcher) : nullptr;
+        if (swing == nullptr)
+        {
+            continue;
+        }
+        double lastInReach = -1.0;
+        const int steps = static_cast<int>(std::ceil(total / kStep));
+        for (int i = 0; i <= steps; ++i)
+        {
+            const double distance = std::min(total, i * kStep);
+            Creature body = mover.body;
+            body.feet = CutPath(points, distance).back();
+            const bool inReach = GapBetween(watcher.body, body) <= swing->range;
+            if (inReach)
+            {
+                lastInReach = distance;
+            }
+            else if (lastInReach >= 0.0)
+            {
+                found.push_back({watcher.id, lastInReach});
+                break;
+            }
+        }
+    }
+    std::stable_sort(found.begin(), found.end(), [](const Departure& a, const Departure& b) { return a.distance < b.distance; });
+    return found;
+}
+
+void WalkAlong(CombatState& state, Unit& unit, const std::vector<Vec3>& points, CombatEvents& events)
+{
+    double total = 0.0;
+    for (std::size_t i = 0; i + 1 < points.size(); ++i)
+    {
+        total += Length(points[i + 1] - points[i]);
+    }
+    const Vec3 from = unit.body.feet;
+    SetFeet(state, unit, points.back());
+    events.push_back({CombatEventType::Moved, unit.id, unit.id, from, points.back(), total, points});
 }
 
 bool IsHelpSpotFree(const CombatState& state, const Unit& downed)
@@ -366,6 +496,19 @@ bool IsTargetable(const Unit& target, int byTeam)
 double HitDamage(const Unit& attacker, const ActionSpec& action)
 {
     return action.damage * attacker.ambushScale + attacker.bonusDamage / action.count;
+}
+
+const ActionSpec* OpportunityAttack(const Unit& unit)
+{
+    const bool watches = std::any_of(unit.spec.reactions.begin(), unit.spec.reactions.end(),
+        [](const ReactionSpec& reaction) { return reaction.kind == ReactionKind::Opportunity; });
+    if (!unit.standing || !unit.reactionReady || !watches)
+    {
+        return nullptr;
+    }
+    const auto swing = std::find_if(unit.spec.actions.begin(), unit.spec.actions.end(),
+        [](const ActionSpec& action) { return action.kind == ActionKind::Melee && action.cost == 1; });
+    return swing != unit.spec.actions.end() ? &*swing : nullptr;
 }
 
 bool IsBehind(const Unit& target, const Vec3& attackerFeet)
@@ -646,6 +789,9 @@ int StartNextTurn(CombatState& state, CombatEvents& events)
         unit.actionPoints = unit.spec.actionPoints;
         unit.movementLeft = unit.spec.moveMeters * unit.moveScale;
         unit.actionsUsed.clear();
+        unit.hasAttacked = false;
+        unit.streak = 0;
+        unit.streakTarget = kNoCreature;
         ++unit.turnsTaken;
         events.push_back({CombatEventType::TurnStarted, unit.id, unit.id, unit.body.feet, unit.body.feet, 0.0});
         for (const HazardArea& hazard : state.hazards)
@@ -684,7 +830,8 @@ bool CanUseAction(const CombatState&, const Unit& unit, std::size_t actionIndex)
         unit.actionsUsed.end();
     const bool spent = action.usesPerFight > 0 && unit.usesSpent[actionIndex] >= action.usesPerFight;
     const bool recharging = unit.turnsTaken < unit.readyOnTurn[actionIndex];
-    return unit.actionPoints >= action.cost && !(action.oncePerTurn && used) && !spent && !recharging;
+    return unit.actionPoints >= action.cost && !(action.oncePerTurn && used) && !spent && !recharging &&
+        (!action.followsAttack || unit.hasAttacked);
 }
 
 bool MoveUnit(CombatState& state, int unitId, const Vec3& destination, CombatEvents& events, std::optional<double> endFacing)
@@ -703,8 +850,36 @@ bool MoveUnit(CombatState& state, int unitId, const Vec3& destination, CombatEve
     const Vec3 from = unit->body.feet;
     unit->movementLeft = std::max(0.0, unit->movementLeft - path.length);
     unit->facingDegrees = endFacing.value_or(FacingToward(path.points[path.points.size() - 2], path.points.back()));
-    SetFeet(state, *unit, path.points.back());
-    events.push_back({CombatEventType::Moved, unitId, unitId, from, unit->body.feet, path.length, path.points});
+    double walked = 0.0;
+    for (const Departure& departure : FindDepartures(state, *unit, path.points))
+    {
+        Unit& watcher = *FindUnit(state, departure.watcherId);
+        const ActionSpec* swing = OpportunityAttack(watcher);
+        if (swing == nullptr)
+        {
+            continue; // it has already reacted this round
+        }
+        // Stop where the enemy still reaches, take the hit there, then walk on.
+        WalkAlong(state, *unit, RestOfPath(CutPath(path.points, departure.distance), walked), events);
+        walked = departure.distance;
+        watcher.reactionReady = false;
+        ActionSpec single = *swing;
+        single.arcDegrees = 0.0;
+        single.push = 0.0;
+        events.push_back({CombatEventType::Reacted, watcher.id, unitId, watcher.body.feet, unit->body.feet, 0.0});
+        Face(state, watcher, FacingToward(watcher.body.feet, unit->body.feet));
+        SwingAt(state, watcher, single, unitId, events);
+        EndAttack(watcher, events);
+        if (!unit->standing)
+        {
+            path.points = CutPath(path.points, walked); // it got no further than this
+            break;
+        }
+    }
+    if (unit->standing)
+    {
+        WalkAlong(state, *unit, RestOfPath(path.points, walked), events);
+    }
     events.push_back({CombatEventType::Turned, unitId, unitId, unit->body.feet, unit->body.feet, unit->facingDegrees});
 
     for (Unit& other : state.units)
@@ -783,6 +958,7 @@ bool UseAction(CombatState& state, int unitId, std::size_t actionIndex, const Ac
         {
             unit->actionsUsed.push_back(static_cast<int>(actionIndex));
         }
+        unit->hasAttacked = unit->hasAttacked || IsAttack(action.kind);
         ++unit->usesSpent[actionIndex];
         unit->readyOnTurn[actionIndex] = action.cooldown > 0 ? unit->turnsTaken + action.cooldown : 0;
     };
@@ -826,27 +1002,7 @@ bool UseAction(CombatState& state, int unitId, std::size_t actionIndex, const Ac
         }
         pay();
         faceTarget(targetUnit->body.feet);
-        const double base = HitDamage(*unit, action);
-        const std::vector<int> reached = MeleeTargets(state, unit->body, action, targetUnit->id);
-        for (const int reachedId : reached)
-        {
-            Unit& struck = *FindUnit(state, reachedId);
-            const MeleeContact contact = CheckMeleeContact(state, unit->body, struck.body);
-            if (contact == MeleeContact::CarriedShield)
-            {
-                HitCarriedShield(state, kFirstCarriedShieldId + struck.id, unitId, base * kBashingVsCarriedShield, events);
-            }
-            if (contact != MeleeContact::Body || !struck.standing)
-            {
-                continue;
-            }
-            const double damage = base * (IsBehind(struck, unit->body.feet) ? action.behindScale : 1.0);
-            const Vec3 offset = struck.body.feet - unit->body.feet;
-            const Vec3 direction = NormalizeOr({offset.x, offset.y, 0.0}, {1.0, 0.0, 0.0});
-            events.push_back({CombatEventType::CreatureHit, unitId, struck.id, unit->body.feet, struck.body.feet, damage});
-            Strike(state, struck, unitId, action, damage, events);
-            Push(state, struck, unitId, direction, action.push, events);
-        }
+        SwingAt(state, *unit, action, targetUnit->id, events);
         EndAttack(*unit, events);
         return true;
     }

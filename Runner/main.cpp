@@ -149,7 +149,16 @@ int RunOneFight(std::uint64_t seed, const std::string& partyList, const std::str
         case delve::CombatEventType::CreatureHit: std::printf("   hits %s\n", target.c_str()); break;
         case delve::CombatEventType::ObstacleHit: std::printf("   hits cover\n"); break;
         case delve::CombatEventType::ShotMissed: std::printf("   misses\n"); break;
-        case delve::CombatEventType::Reacted: std::printf("     %s reacts: -%.0f\n", source.c_str(), e.amount); break;
+        case delve::CombatEventType::Reacted:
+            if (e.amount > 0.0)
+            {
+                std::printf("     %s reacts: -%.0f\n", source.c_str(), e.amount);
+            }
+            else
+            {
+                std::printf("     %s strikes at %s as it leaves\n", source.c_str(), target.c_str());
+            }
+            break;
         case delve::CombatEventType::Damaged: std::printf("     %s loses %.1f\n", target.c_str(), e.amount); break;
         case delve::CombatEventType::Pushed: std::printf("     %s is pushed %.1f m%s\n", target.c_str(), delve::Length(e.to - e.from), e.amount > 0.0 ? " into something" : ""); break;
         case delve::CombatEventType::Downed: std::printf("     %s is down\n", target.c_str()); break;

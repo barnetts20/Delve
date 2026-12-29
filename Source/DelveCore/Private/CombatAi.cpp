@@ -55,6 +55,29 @@ double ValueOfDamage(const Unit& target, double damage, double maximumDamage)
     return std::min(damage, left) + finishing;
 }
 
+// Free actions still get compared with others, as if they cost very little.
+double PriceOf(const ActionSpec& action)
+{
+    return action.cost > 0 ? action.cost : 0.25;
+}
+
+// Damage to expect from enemies that get to strike when the unit walks from here to there.
+double LeavingCost(const CombatState& state, const Unit& unit, const Vec3& destination)
+{
+    Creature moved = unit.body;
+    moved.feet = destination;
+    double cost = 0.0;
+    for (const Unit& other : state.units)
+    {
+        const ActionSpec* swing = other.team != unit.team && !unit.hidden ? OpportunityAttack(other) : nullptr;
+        if (swing != nullptr && GapBetween(other.body, unit.body) <= swing->range && GapBetween(other.body, moved) > swing->range)
+        {
+            cost += swing->damage;
+        }
+    }
+    return cost;
+}
+
 bool PrefersMelee(const Unit& unit)
 {
     double melee = 0.0;
@@ -202,22 +225,22 @@ Spot JudgeSpot(const CombatState& state, const Unit& unit, const Vec3& feet, int
             double value = 0.0;
             if (action.kind == ActionKind::Melee && gap <= action.range)
             {
-                value = MeleeValue(state, unit, action, body, other) / action.cost;
+                value = MeleeValue(state, unit, action, body, other) / PriceOf(action);
             }
             else if (action.kind == ActionKind::Projectile && distance <= action.range)
             {
                 const double chance =
                     QuickHitChance(exposure, distance, ShotFor(state, unit, action, other.id).coneHalfAngleDegrees);
                 const double most = HitDamage(unit, action) * action.count;
-                value = ValueOfDamage(other, chance * most, most) / action.cost;
+                value = ValueOfDamage(other, chance * most, most) / PriceOf(action);
             }
             else if (action.kind == ActionKind::Mind && gap <= action.range && exposure > 0.0)
             {
-                value = ValueOfDamage(other, HitDamage(unit, action), HitDamage(unit, action)) / action.cost;
+                value = ValueOfDamage(other, HitDamage(unit, action), HitDamage(unit, action)) / PriceOf(action);
             }
             else if (action.kind == ActionKind::Blast && distance <= action.range)
             {
-                value = BlastValue(state, unit, feet, action, other.body.feet) / action.cost;
+                value = BlastValue(state, unit, feet, action, other.body.feet) / PriceOf(action);
             }
             spot.attack = std::max(spot.attack, value);
         }
@@ -281,7 +304,7 @@ void MoveToAttack(CombatState& state, Unit& unit, CombatEvents& events)
         {
             const Spot spot = JudgeSpot(state, unit, feet, onlyTarget);
             double score = spot.attack * unit.actionPoints + spot.support - spot.danger * kDangerWeight * (melee ? 0.3 : 1.0);
-            score -= 0.05 * Length(feet - unit.body.feet);
+            score -= 0.05 * Length(feet - unit.body.feet) + LeavingCost(state, unit, feet);
             if (spot.attack <= 0.0)
             {
                 score = spot.support - 100.0 - spot.nearestEnemy; // only better than other spots without an attack
@@ -312,7 +335,7 @@ void MoveToHide(CombatState& state, Unit& unit, const ActionSpec& hide, CombatEv
     for (const Vec3& feet : spots)
     {
         const Spot spot = JudgeSpot(state, unit, feet);
-        const double score = spot.danger + 0.05 * Length(feet - unit.body.feet);
+        const double score = spot.danger + 0.05 * Length(feet - unit.body.feet) + LeavingCost(state, unit, feet) / kDangerWeight;
         if (spot.nearestEnemy >= hide.range + 0.1 && score < bestScore)
         {
             bestScore = score;
@@ -333,7 +356,8 @@ void Retreat(CombatState& state, Unit& unit, CombatEvents& events)
     Vec3 best = unit.body.feet;
     for (const Vec3& feet : map.ReachableSpots(kSpotSpacing))
     {
-        const double danger = JudgeSpot(state, unit, feet).danger + 0.01 * Length(feet - unit.body.feet);
+        const double danger = JudgeSpot(state, unit, feet).danger + 0.01 * Length(feet - unit.body.feet) +
+            LeavingCost(state, unit, feet) / kDangerWeight;
         if (danger < bestDanger)
         {
             bestDanger = danger;
@@ -410,7 +434,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                     break;
                 }
                 const double most = HitDamage(unit, action) * action.count;
-                Consider(best, (ValueOfDamage(other, preview.HitChance(other.id) * most, most) - allyChance * most * 1.5) / action.cost,
+                Consider(best, (ValueOfDamage(other, preview.HitChance(other.id) * most, most) - allyChance * most * 1.5) / PriceOf(action),
                     index, {other.id, aim->point});
                 break;
             }
@@ -418,7 +442,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 if (enemy && other.standing && gap <= action.range && IsTargetAllowed(state, unit, action, other.id))
                 {
                     const double value = MeleeValue(state, unit, action, unit.body, other);
-                    Consider(best, value > 0.0 ? (value + action.push) / action.cost : 0.0, index, {other.id, other.body.feet});
+                    Consider(best, value > 0.0 ? (value + action.push) / PriceOf(action) : 0.0, index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::Shield:
@@ -426,21 +450,21 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                     other.shield < action.amount * 0.5)
                 {
                     const double need = 1.0 - other.health / other.spec.health;
-                    Consider(best, action.amount * (0.5 + 0.6 * need) / action.cost, index, {other.id, other.body.feet});
+                    Consider(best, action.amount * (0.5 + 0.6 * need) / PriceOf(action), index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::Mark:
                 if (enemy && other.standing && other.markedBy == kNoCreature && gap > 6.0 && unit.actionPoints > action.cost &&
                     other.health > other.spec.health * 0.4)
                 {
-                    Consider(best, 7.5 / action.cost, index, {other.id, other.body.feet});
+                    Consider(best, 7.5 / PriceOf(action), index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::RaiseWall:
                 if (enemy && other.standing && !PrefersMelee(other) &&
                     QuickExposure(state.world, unit.body.feet, unit.id, other.body) > 0.5)
                 {
-                    Consider(best, 5.0 / action.cost, index, {other.id, other.body.feet});
+                    Consider(best, 5.0 / PriceOf(action), index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::Hazard:
@@ -460,7 +484,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 }
                 const bool alreadyBurning = std::any_of(state.hazards.begin(), state.hazards.end(), [&other](const HazardArea& hazard)
                     { return std::hypot(other.body.feet.x - hazard.center.x, other.body.feet.y - hazard.center.y) <= hazard.radius; });
-                Consider(best, alreadyBurning ? 0.0 : value / action.cost, index, {other.id, other.body.feet});
+                Consider(best, alreadyBurning ? 0.0 : value / PriceOf(action), index, {other.id, other.body.feet});
                 break;
             }
             case ActionKind::Challenge:
@@ -472,13 +496,13 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                         GapBetween(unit.body, near.body) <= action.radius;
                     value += reached ? 7.0 : 0.0;
                 }
-                Consider(best, value / action.cost, index, {unit.id, unit.body.feet});
+                Consider(best, value / PriceOf(action), index, {unit.id, unit.body.feet});
                 break;
             }
             case ActionKind::HelpUp:
                 if (!enemy && !other.standing && other.spec.canBeHelpedUp && gap <= action.range)
                 {
-                    Consider(best, 40.0 / action.cost, index, {other.id, other.body.feet});
+                    Consider(best, 40.0 / PriceOf(action), index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::Mind:
@@ -486,7 +510,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                     FindAimPoint(state.world, unit.id, other.id))
                 {
                     const double hinder = other.hinderedBy == kNoCreature && action.aimPenalty > 1.0 ? 3.0 : 0.0;
-                    Consider(best, (ValueOfDamage(other, HitDamage(unit, action), HitDamage(unit, action)) + hinder) / action.cost, index,
+                    Consider(best, (ValueOfDamage(other, HitDamage(unit, action), HitDamage(unit, action)) + hinder) / PriceOf(action), index,
                         {other.id, other.body.feet});
                 }
                 break;
@@ -499,7 +523,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                         const Vec3 center = (other.body.feet + near.body.feet) * 0.5;
                         if (near.team == other.team && near.standing && Length(center - unit.body.feet) <= action.range)
                         {
-                            Consider(best, BlastValue(state, unit, unit.body.feet, action, center) / action.cost, index, {other.id, center});
+                            Consider(best, BlastValue(state, unit, unit.body.feet, action, center) / PriceOf(action), index, {other.id, center});
                         }
                     }
                 }
@@ -514,7 +538,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                     const bool threatens = PrefersMelee(other) && std::any_of(state.units.begin(), state.units.end(), [&](const Unit& ally)
                         { return ally.team == unit.team && ally.standing && GapBetween(ally.body, other.body) < 2.0; });
                     const double damage = HitDamage(unit, action) + (stopped ? 4.0 : 0.0);
-                    Consider(best, (ValueOfDamage(other, damage, damage) + (threatens ? 2.0 : 0.0)) / action.cost, index,
+                    Consider(best, (ValueOfDamage(other, damage, damage) + (threatens ? 2.0 : 0.0)) / PriceOf(action), index,
                         {other.id, other.body.feet});
                 }
                 break;
@@ -528,12 +552,12 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                             (ally.id == unit.id || GapBetween(unit.body, ally.body) <= action.radius);
                         value += reached ? HealValue(ally, action.amount) : 0.0;
                     }
-                    Consider(best, value / action.cost, index, {unit.id, unit.body.feet});
+                    Consider(best, value / PriceOf(action), index, {unit.id, unit.body.feet});
                 }
                 else if (!enemy && action.radius <= 0.0 && other.standing && !other.spec.isConstruct &&
                     (other.id == unit.id || gap <= action.range))
                 {
-                    Consider(best, HealValue(other, action.amount) / action.cost, index, {other.id, other.body.feet});
+                    Consider(best, HealValue(other, action.amount) / PriceOf(action), index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::Empower:
@@ -541,13 +565,13 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                     (other.id == unit.id || gap <= action.range) && (other.id != unit.id || unit.actionPoints > action.cost))
                 {
                     // An ally may not get to attack, and may miss.
-                    Consider(best, action.amount * 0.75 / action.cost, index, {other.id, other.body.feet});
+                    Consider(best, action.amount * 0.75 / PriceOf(action), index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::Rush:
                 if (other.id == unit.id && unit.actionPoints > action.cost && unit.bonusDamage <= 0.0)
                 {
-                    Consider(best, action.damage * 0.9 / action.cost, index, {unit.id, unit.body.feet});
+                    Consider(best, action.damage * 0.9 / PriceOf(action), index, {unit.id, unit.body.feet});
                 }
                 break;
             case ActionKind::Suppress:
@@ -560,7 +584,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                             std::hypot(near.body.feet.x - other.body.feet.x, near.body.feet.y - other.body.feet.y) <= action.radius;
                         value += reached ? 4.0 + (action.drawsFire && near.challengedBy == kNoCreature ? 3.0 : 0.0) : 0.0;
                     }
-                    Consider(best, value / action.cost, index, {other.id, other.body.feet});
+                    Consider(best, value / PriceOf(action), index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::Sanctuary:
@@ -573,7 +597,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                             ? action.amount * 1.5
                             : 0.0;
                     }
-                    Consider(best, value / action.cost, index, {unit.id, unit.body.feet});
+                    Consider(best, value / PriceOf(action), index, {unit.id, unit.body.feet});
                 }
                 break;
             case ActionKind::Catalyze:
@@ -584,7 +608,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                     {
                         total += effect.damage;
                     }
-                    Consider(best, ValueOfDamage(other, total, total) / action.cost, index, {other.id, other.body.feet});
+                    Consider(best, ValueOfDamage(other, total, total) / PriceOf(action), index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::Summon:
@@ -617,7 +641,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                             }
                         }
                     }
-                    Consider(best, bestView > 0.0 ? 14.0 / action.cost : 0.0, index, {other.id, bestSpot});
+                    Consider(best, bestView > 0.0 ? 14.0 / PriceOf(action) : 0.0, index, {other.id, bestSpot});
                 }
                 break;
             case ActionKind::Hide:
@@ -695,10 +719,32 @@ void TakeAiTurn(CombatState& state, int unitId, RandomStream& previewRandom, Com
         MoveToAttack(state, unit, events);
         ++moves;
     }
-    while (isActive() && unit.actionPoints > 0)
+    const auto hasFreeAction = [&]
+    {
+        for (std::size_t i = 0; i < unit.spec.actions.size(); ++i)
+        {
+            if (unit.spec.actions[i].cost == 0 && CanUseAction(state, unit, i) &&
+                std::find(refused.begin(), refused.end(), i) == refused.end())
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    while (isActive() && (unit.actionPoints > 0 || hasFreeAction()))
     {
         if (reserved > 0 && unit.actionPoints <= reserved)
         {
+            // Anything free comes first.
+            const Choice spare = ChooseAction(state, unit, refused, reserved, previewRandom);
+            if (spare.found)
+            {
+                if (!UseAction(state, unitId, spare.action, spare.target, events))
+                {
+                    refused.push_back(spare.action);
+                }
+                continue;
+            }
             MoveToHide(state, unit, unit.spec.actions[*hide], events);
             if (!isActive() || UseAction(state, unitId, *hide, {unitId, unit.body.feet}, events))
             {

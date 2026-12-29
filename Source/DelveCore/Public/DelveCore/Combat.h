@@ -38,6 +38,9 @@ struct Unit
     int actionPoints = 0;
     bool standing = true;
     bool reactionReady = true;
+    bool hasAttacked = false; // this turn
+    int streakTarget = kNoCreature;
+    int streak = 0; // hits in a row on that target this turn
     int markedBy = kNoCreature;
     int challengedBy = kNoCreature;
     std::vector<int> actionsUsed; // indexes of once-per-turn actions used this turn
@@ -143,6 +146,9 @@ DELVECORE_API bool IsTargetable(const Unit& target, int byTeam);
 
 // Damage of each hit, with hiding and other bonuses counted in.
 DELVECORE_API double HitDamage(const Unit& attacker, const ActionSpec& action);
+
+// The melee attack this unit would make if an enemy left its reach now, or null if it can't.
+DELVECORE_API const ActionSpec* OpportunityAttack(const Unit& unit);
 
 DELVECORE_API bool IsBehind(const Unit& target, const Vec3& attackerFeet);
 

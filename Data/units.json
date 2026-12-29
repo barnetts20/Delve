@@ -1,12 +1,13 @@
 {
   "items": [
     { "id": "mace", "slot": "mainHand", "proficiency": "blunt", "action": { "kind": "melee", "cost": 1, "range": 0.9, "damage": 10, "push": 0.8 } },
-    { "id": "greataxe", "slot": "mainHand", "proficiency": "heavy blade", "twoHanded": true, "action": { "kind": "melee", "cost": 1, "range": 1.2, "damage": 13, "arcDegrees": 140 } },
-    { "id": "greatsword", "slot": "mainHand", "proficiency": "heavy blade", "twoHanded": true, "action": { "kind": "melee", "cost": 1, "range": 1.3, "damage": 13, "arcDegrees": 60 } },
+    { "id": "greataxe", "slot": "mainHand", "proficiency": "heavy blade", "twoHanded": true, "extraActions": [{ "id": "powerAttack", "kind": "melee", "cost": 2, "range": 1.2, "damage": 30 }], "action": { "kind": "melee", "cost": 1, "range": 1.2, "damage": 13, "arcDegrees": 140 } },
+    { "id": "greatsword", "slot": "mainHand", "proficiency": "heavy blade", "twoHanded": true, "extraActions": [{ "id": "powerAttack", "kind": "melee", "cost": 2, "range": 1.2, "damage": 30 }], "action": { "kind": "melee", "cost": 1, "range": 1.3, "damage": 13, "arcDegrees": 60 } },
+    { "id": "maul", "slot": "mainHand", "proficiency": "heavy blunt", "twoHanded": true, "extraActions": [{ "id": "powerAttack", "kind": "melee", "cost": 2, "range": 1.2, "damage": 30, "push": 1.5 }], "action": { "kind": "melee", "cost": 1, "range": 1.3, "damage": 14, "push": 1.5 } },
     { "id": "sword", "slot": "mainHand", "proficiency": "blade", "action": { "kind": "melee", "cost": 1, "range": 1.0, "damage": 12 } },
     { "id": "dagger", "slot": "mainHand", "proficiency": "dagger", "action": { "kind": "melee", "cost": 1, "range": 0.7, "damage": 10, "behindScale": 1.6 } },
     { "id": "servicePistol", "slot": "mainHand", "proficiency": "pistol", "action": { "kind": "projectile", "cost": 1, "range": 25, "damage": 8 } },
-    { "id": "dartGun", "slot": "mainHand", "proficiency": "dart gun", "action": { "kind": "projectile", "cost": 1, "range": 25, "damage": 5, "lingerDamage": 3, "lingerTurns": 3 } },
+    { "id": "dartGun", "slot": "mainHand", "proficiency": "dart gun", "action": { "kind": "projectile", "cost": 1, "range": 25, "damage": 5, "lingerShare": 1.8, "lingerTurns": 3 } },
     { "id": "scattergun", "slot": "mainHand", "proficiency": "shotgun", "action": { "kind": "projectile", "cost": 1, "range": 12, "damage": 2, "count": 7, "coneScale": 2.2 } },
     { "id": "assaultRifle", "slot": "mainHand", "proficiency": "rifle", "action": { "kind": "projectile", "cost": 1, "range": 40, "damage": 4, "count": 3 } },
     { "id": "machineGun", "slot": "mainHand", "proficiency": "machine gun", "action": { "kind": "projectile", "cost": 1, "range": 30, "damage": 2.5, "count": 5, "coneScale": 1.5 } },
@@ -16,31 +17,32 @@
     { "id": "throwingKnives", "slot": "secondary", "proficiency": "thrown", "action": { "kind": "projectile", "cost": 1, "range": 10, "damage": 3.5, "count": 2 } },
     { "id": "sidearm", "slot": "secondary", "proficiency": "pistol", "action": { "kind": "projectile", "cost": 1, "range": 20, "damage": 7 } },
     { "id": "sawedOff", "slot": "secondary", "proficiency": "shotgun", "action": { "kind": "projectile", "cost": 1, "range": 8, "damage": 2, "count": 7, "coneScale": 2.6 } },
-    { "id": "towerShield", "slot": "offHand", "proficiency": "shield", "carriedShieldHealth": 60 },
-    { "id": "roundShield", "slot": "offHand", "proficiency": "shield", "carriedShieldHealth": 45 },
+    { "id": "offHandDagger", "slot": "offHand", "proficiency": "dagger", "action": { "kind": "melee", "cost": 0, "oncePerTurn": true, "followsAttack": true, "range": 0.7, "damage": 6, "behindScale": 1.6 } },
+    { "id": "towerShield", "slot": "offHand", "proficiency": "shield", "carriedShieldHealth": 60, "reaction": { "id": "block", "kind": "block", "reduction": 8 } },
+    { "id": "roundShield", "slot": "offHand", "proficiency": "shield", "carriedShieldHealth": 45, "reaction": { "id": "block", "kind": "block", "reduction": 8 } },
     { "id": "plate", "slot": "armor", "proficiency": "heavy armor", "armor": 3, "moveMeters": -1 },
     { "id": "vest", "slot": "armor", "proficiency": "medium armor", "armor": 1 },
-    { "id": "shieldProjector", "slot": "gadget", "proficiency": "medicine", "action": { "kind": "shield", "cost": 1, "oncePerTurn": true, "range": 6, "amount": 8 } },
-    { "id": "sentryKit", "slot": "gadget", "proficiency": "robotics", "action": { "kind": "summon", "cost": 1, "cooldown": 3, "range": 6, "summons": "sentry" } },
-    { "id": "gasCanister", "slot": "gadget", "proficiency": "chemicals", "action": { "kind": "hazard", "cost": 1, "cooldown": 3, "range": 15, "damage": 6, "radius": 2.5, "rounds": 2 } },
-    { "id": "holySymbol", "slot": "symbol", "proficiency": "holy symbol", "alternateSlot": "offHand", "action": { "kind": "projectile", "cost": 1, "range": 8, "damage": 10, "coneScale": 0.6, "ignoresArmor": true } }
+    { "id": "shieldProjector", "slot": "gadget", "proficiency": "medicine", "reaction": { "id": "emergencyShield", "kind": "selfOrAlly", "reduction": 5, "range": 5 }, "action": { "kind": "shield", "cost": 1, "oncePerTurn": true, "range": 6, "amount": 8 } },
+    { "id": "sentryKit", "slot": "gadget", "proficiency": "robotics", "reaction": { "id": "emergencyShield", "kind": "selfOrAlly", "reduction": 5, "range": 5 }, "action": { "kind": "summon", "cost": 1, "cooldown": 3, "range": 6, "summons": "sentry" } },
+    { "id": "gasCanister", "slot": "gadget", "proficiency": "chemicals", "reaction": { "id": "emergencyShield", "kind": "selfOrAlly", "reduction": 5, "range": 5 }, "action": { "kind": "hazard", "cost": 1, "cooldown": 3, "range": 15, "damage": 6, "radius": 2.5, "rounds": 2 } },
+    { "id": "holySymbol", "slot": "symbol", "proficiency": "holy symbol", "alternateSlot": "offHand", "reaction": { "id": "intercede", "kind": "selfOrAlly", "reduction": 5, "range": 3 } }
   ],
   "classes": [
-    { "id": "fighter", "reaction": { "kind": "self", "reduction": 6 },
+    { "id": "fighter", "reaction": { "id": "opportunityAttack", "kind": "opportunity" },
       "proficiencies": ["blade", "blunt", "thrown", "medium armor"], "slots": ["mainHand", "offHand", "secondary", "armor"] },
-    { "id": "soldier", "reaction": { "kind": "selfProjectile", "reduction": 6 },
+    { "id": "soldier", "reaction": { "id": "hitTheDirt", "kind": "selfProjectile", "reduction": 6 },
       "proficiencies": ["pistol", "rifle", "medium armor"], "slots": ["mainHand", "secondary", "armor"] },
-    { "id": "sorcerer", "reaction": { "kind": "self", "reduction": 4 },
+    { "id": "sorcerer", "reaction": { "id": "ward", "kind": "self", "reduction": 4 },
       "proficiencies": ["staff"], "slots": ["mainHand", "armor"] },
-    { "id": "scientist", "reaction": { "kind": "selfOrAlly", "reduction": 5, "range": 5 },
+    { "id": "scientist",
       "proficiencies": ["pistol"], "slots": ["mainHand", "gadget", "armor"] },
-    { "id": "faithful", "reaction": { "kind": "selfOrAlly", "reduction": 5, "range": 3 },
+    { "id": "faithful", "actions": [{ "id": "smite", "kind": "projectile", "cost": 1, "range": 8, "damage": 10, "coneScale": 0.6, "ignoresArmor": true }],
       "proficiencies": ["blunt", "blade", "holy symbol"], "slots": ["mainHand", "offHand", "armor"] }
   ],
   "units": [
     {
       "id": "berserker", "class": "fighter", "health": 50, "moveMeters": 8, "perception": 8, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
-      "proficiencies": ["heavy blade"],
+      "proficiencies": ["heavy blade", "heavy blunt"],
       "equipment": ["greataxe", "throwingAxe", "vest"],
       "actions": [
         { "id": "rush", "kind": "rush", "cost": 1, "oncePerTurn": true, "amount": 6, "damage": 8 },
@@ -59,7 +61,7 @@
     {
       "id": "skulker", "class": "fighter", "health": 42, "moveMeters": 10, "perception": 10, "initiative": 15, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["dagger"],
-      "equipment": ["dagger", "throwingKnives"],
+      "equipment": ["dagger", "offHandDagger", "throwingKnives"],
       "actions": [
         { "id": "vanish", "kind": "hide", "cost": 1, "oncePerTurn": true, "range": 4, "amount": 2.5 },
         { "id": "helpUp", "kind": "helpUp", "cost": 2, "range": 0.8, "amount": 0.25 }
@@ -105,7 +107,7 @@
       "id": "elementalist", "class": "sorcerer", "health": 34, "moveMeters": 8, "perception": 10, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
       "equipment": ["staff"],
       "actions": [
-        { "id": "fireBolt", "kind": "projectile", "cost": 1, "range": 25, "damage": 9, "coneScale": 0.8, "lingerDamage": 2, "lingerTurns": 2 },
+        { "id": "fireBolt", "kind": "projectile", "cost": 1, "range": 25, "damage": 9, "coneScale": 0.8, "lingerShare": 0.45, "lingerTurns": 2 },
         { "id": "residue", "kind": "hazard", "cost": 1, "oncePerTurn": true, "range": 12, "damage": 6, "radius": 1.5, "rounds": 2 },
         { "id": "helpUp", "kind": "helpUp", "cost": 2, "range": 0.8, "amount": 0.25 }
       ]

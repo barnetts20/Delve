@@ -3,6 +3,7 @@
 #include "DelveCore/Api.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,11 +38,14 @@ enum class ReactionKind
     None,
     Self,          // any hit on self
     SelfProjectile, // only projectile hits on self
-    SelfOrAlly     // any hit on self or an ally in range
+    SelfOrAlly,    // any hit on self or an ally in range
+    Block,         // any hit on self, while the carried shield holds
+    Opportunity    // a free melee attack on an enemy leaving reach
 };
 
 struct ReactionSpec
 {
+    std::string id;
     ReactionKind kind = ReactionKind::None;
     double reduction = 0.0;
     double range = 0.0;
@@ -55,6 +59,7 @@ struct ActionSpec
     ActionKind kind = ActionKind::Projectile;
     int cost = 1;
     bool oncePerTurn = false;
+    bool followsAttack = false; // only after another attack in the same turn, like an off-hand strike
     int usesPerFight = 0; // 0 means no limit
     int cooldown = 0;     // turns until it can be used again; 1 is the same as once per turn
     bool ignoresChallenge = false; // for boss abilities that pick their own target
@@ -70,8 +75,10 @@ struct ActionSpec
     double arcDegrees = 0.0;   // melee: hits everyone within reach in this arc, allies too
     double behindScale = 1.0;  // melee: multiplies damage from behind
     bool ignoresArmor = false;
-    double lingerDamage = 0.0; // per turn, on a target whose health was hurt
+    double lingerShare = 0.0; // of the health a hit took, lost again over the turns that follow
     int lingerTurns = 0;
+    double absorbedShare = 1.0; // how much armor, blocks and shields take off; blunt mastery halves it
+    double streakShare = 0.0;   // extra damage for each earlier hit on the same target this turn
     double aimPenalty = 1.0;   // widens the target's aim cone until the user's next turn
     double moveScale = 1.0;    // shrinks the target's movement for as long
     bool needsCover = false;   // for Hide
@@ -90,6 +97,8 @@ struct ItemSpec
     std::string proficiency; // what the user has to know to equip it
     bool hasAction = false;
     ActionSpec action; // has the item's id
+    std::vector<ActionSpec> extraActions;
+    std::optional<ReactionSpec> reaction;
     double armor = 0.0;
     double carriedShieldHealth = 0.0;
     double moveMeters = 0.0; // heavy gear takes some away
@@ -99,7 +108,8 @@ struct ItemSpec
 struct ClassSpec
 {
     std::string id;
-    ReactionSpec reaction;
+    std::optional<ReactionSpec> reaction;
+    std::vector<ActionSpec> actions;
     std::vector<std::string> proficiencies;
     std::vector<std::string> slots;
 };
@@ -120,7 +130,7 @@ struct UnitSpec
     double carriedShieldHealth = 0.0; // 0 means no carried shield
     bool canBeHelpedUp = false;
     bool isConstruct = false; // can't be healed, and doesn't keep a fight going
-    ReactionSpec reaction;
+    std::vector<ReactionSpec> reactions; // from class and gear; only one can be used each round
     std::vector<ActionSpec> actions;
 };
 

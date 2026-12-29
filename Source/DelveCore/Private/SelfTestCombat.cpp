@@ -119,9 +119,9 @@ void ActionPointsLimitActions(TestContext& test)
 void ShieldsAndReactionsReduceDamage(TestContext& test)
 {
     UnitSpec target = MakeUnit(1, {});
-    target.reaction = {ReactionKind::SelfProjectile, 4.0, 0.0};
+    target.reactions = {{"dodge", ReactionKind::SelfProjectile, 4.0, 0.0}};
     UnitSpec medic = MakeUnit(0, {});
-    medic.reaction = {ReactionKind::SelfOrAlly, 3.0, 5.0};
+    medic.reactions = {{"cover", ReactionKind::SelfOrAlly, 3.0, 5.0}};
     CombatState state = StartCombat(EmptyArena({{2.0, 5.0, 0.0}}, {{10.0, 5.0, 0.0}, {12.0, 8.0, 0.0}}),
         {MakeUnit(10, {MakeAction(ActionKind::Projectile, 30.0, 10.0)})}, {target, medic}, PerfectAim(), 1);
     CombatEvents events;
@@ -396,7 +396,7 @@ void HealingHasLimits(TestContext& test)
 void LingeringDamageTicksAndCatalyzes(TestContext& test)
 {
     ActionSpec dart = MakeAction(ActionKind::Projectile, 30.0, 4.0);
-    dart.lingerDamage = 3.0;
+    dart.lingerShare = 1.5; // 6 more over two turns
     dart.lingerTurns = 2;
     CombatState state = StartCombat(EmptyArena({{5.0, 5.0, 0.0}}, {{10.0, 5.0, 0.0}}),
         {MakeUnit(10, {dart, MakeAction(ActionKind::Catalyze, 20.0, 0.0)})}, {MakeUnit(1, {})}, PerfectAim(), 1);
@@ -534,7 +534,7 @@ void GearNeedsSlotAndProficiency(TestContext& test)
 {"id": "club", "slot": "mainHand", "proficiency": "blunt", "action": {"kind": "melee", "cost": 1, "range": 1, "damage": 3}},
 {"id": "axe", "slot": "mainHand", "proficiency": "blade", "action": {"kind": "melee", "cost": 1, "range": 1, "damage": 9}},
 {"id": "plate", "slot": "armor", "proficiency": "heavy armor", "armor": 3, "moveMeters": -1}],
-"classes": [{"id": "fighter", "reaction": {"kind": "self", "reduction": 6}, "proficiencies": ["blunt", "blade"], "slots": ["mainHand", "armor"]}],
+"classes": [{"id": "fighter", "reaction": {"id": "dodge", "kind": "self", "reduction": 6}, "proficiencies": ["blunt", "blade"], "slots": ["mainHand", "armor"]}],
 "units": [{"id": "a", "class": "fighter", "health": 10, "moveMeters": 6, "perception": 10, "initiative": 1, "actionPoints": 2,
 "proficiencies": ["heavy armor"], "equipment": ["club", "plate"], "actions": []}],
 "testParty": ["a"], "testEnemies": ["a"]})";
@@ -546,7 +546,7 @@ void GearNeedsSlotAndProficiency(TestContext& test)
         return;
     }
     UnitSpec unit = catalog.units[0];
-    test.IsTrue(unit.armor == 3.0 && unit.moveMeters == 5.0 && unit.reaction.reduction == 6.0, "gear and class both count");
+    test.IsTrue(unit.armor == 3.0 && unit.moveMeters == 5.0 && unit.reactions.size() == 1 && unit.reactions[0].reduction == 6.0, "gear and class both count");
     test.IsTrue(Equip(unit, *catalog.FindItem("axe")) && unit.actions.size() == 1 && unit.actions[0].damage == 9.0, "a new weapon replaces the old one's attack");
     unit.proficiencies = {"blunt"};
     test.IsTrue(!Equip(unit, *catalog.FindItem("plate")), "no proficiency, no plate");
@@ -556,6 +556,97 @@ void GearNeedsSlotAndProficiency(TestContext& test)
     test.IsTrue(!LoadUnitCatalog(unproficient, "units.json", catalog, error) &&
             error.find("can't equip \"plate\": it needs a free armor slot and proficiency with heavy armor") != std::string::npos,
         "the loader explains what is missing, got: " + error);
+}
+
+void LeavingReachIsPunished(TestContext& test)
+{
+    UnitSpec guard = MakeUnit(1, {MakeAction(ActionKind::Melee, 1.0, 8.0)});
+    guard.reactions = {{"opportunity", ReactionKind::Opportunity, 0.0, 0.0}};
+    const auto start = [&](double health, CombatEvents& events)
+    {
+        CombatState state = StartCombat(EmptyArena({{5.0, 5.0, 0.0}}, {{6.0, 5.0, 0.0}}), {MakeUnit(10, {})}, {guard}, PerfectAim(), 1);
+        StartNextTurn(state, events);
+        FindUnit(state, 1)->health = health;
+        return state;
+    };
+    CombatEvents events;
+    CombatState state = start(30.0, events);
+    MoveUnit(state, 1, {5.3, 5.8, 0.0}, events);
+    test.IsNear(FindUnit(state, 1)->health, 30.0, 0.0, "circling within reach is safe");
+    events.clear();
+    MoveUnit(state, 1, {2.0, 5.0, 0.0}, events);
+    test.IsNear(FindUnit(state, 1)->health, 22.0, 1e-9, "walking away costs a hit");
+    test.IsNear(FindUnit(state, 1)->body.feet.x, 2.0, 0.2, "but the walk goes on");
+    test.IsTrue(CountEvents(events, CombatEventType::Moved) == 2, "in two legs, for playback");
+    MoveUnit(state, 1, {4.9, 5.0, 0.0}, events);
+    MoveUnit(state, 1, {4.0, 5.0, 0.0}, events);
+    test.IsNear(FindUnit(state, 1)->health, 22.0, 1e-9, "only once per round");
+
+    CombatState deadly = start(5.0, events);
+    MoveUnit(deadly, 1, {2.0, 5.0, 0.0}, events);
+    test.IsTrue(!FindUnit(deadly, 1)->standing && FindUnit(deadly, 1)->body.feet.x > 3.0, "someone struck down falls where they were hit");
+}
+
+void BlockNeedsAShield(TestContext& test)
+{
+    UnitSpec bearer = MakeUnit(1, {});
+    bearer.carriedShieldHealth = 20.0;
+    bearer.reactions = {{"block", ReactionKind::Block, 6.0, 0.0}};
+    CombatEvents events;
+    CombatState state = OneActionFight(MakeAction(ActionKind::Projectile, 30.0, 10.0), bearer, {10.0, 5.0, 0.0}, events);
+    FindUnit(state, 2)->facingDegrees = 0.0;
+    std::erase_if(state.world.obstacles, [](const Obstacle& obstacle) { return obstacle.ownerId == 2; });
+    const ActionTarget target{2, {10.0, 5.0, 0.9}};
+    UseAction(state, 1, 0, target, events);
+    test.IsNear(FindUnit(state, 2)->health, 26.0, 1e-9, "a shield blocks a hit that gets around it");
+    FindUnit(state, 2)->reactionReady = true;
+    FindUnit(state, 2)->carriedShieldHealth = 0.0;
+    UseAction(state, 1, 0, target, events);
+    test.IsNear(FindUnit(state, 2)->health, 16.0, 1e-9, "a broken shield blocks nothing");
+}
+
+void WeaponMasteriesWork(TestContext& test)
+{
+    // Blunt: 6 damage against 8 absorbed. Four points use up all 8, and the other 2 get through.
+    ActionSpec maul = MakeAction(ActionKind::Melee, 1.0, 6.0);
+    maul.absorbedShare = 0.5;
+    CombatEvents events;
+    CombatState shielded = OneActionFight(maul, MakeUnit(1, {}), {6.0, 5.0, 0.0}, events);
+    FindUnit(shielded, 2)->shield = 8.0;
+    UseAction(shielded, 1, 0, {2, {}}, events);
+    test.IsNear(FindUnit(shielded, 2)->health, 28.0, 1e-9, "blunt mastery needs half as much damage to get through a shield");
+    test.IsNear(FindUnit(shielded, 2)->shield, 0.0, 1e-9, "and uses the shield up");
+    UnitSpec plated = MakeUnit(1, {});
+    plated.armor = 4.0;
+    CombatState armored = OneActionFight(maul, plated, {6.0, 5.0, 0.0}, events);
+    UseAction(armored, 1, 0, {2, {}}, events);
+    test.IsNear(FindUnit(armored, 2)->health, 26.0, 1e-9, "armor counts half against it");
+
+    ActionSpec dagger = MakeAction(ActionKind::Melee, 1.0, 4.0);
+    dagger.streakShare = 0.25;
+    CombatState streak = OneActionFight(dagger, MakeUnit(1, {}), {6.0, 5.0, 0.0}, events);
+    for (int i = 0; i < 3; ++i)
+    {
+        UseAction(streak, 1, 0, {2, {}}, events);
+    }
+    test.IsNear(FindUnit(streak, 2)->health, 15.0, 1e-9, "three daggers in a row hit for 4, 5 and 6");
+}
+
+void OffHandStrikesFollowAttacks(TestContext& test)
+{
+    ActionSpec offHand = MakeAction(ActionKind::Melee, 1.0, 3.0);
+    offHand.cost = 0;
+    offHand.oncePerTurn = true;
+    offHand.followsAttack = true;
+    CombatEvents events;
+    CombatState state = StartCombat(EmptyArena({{5.0, 5.0, 0.0}}, {{6.0, 5.0, 0.0}}),
+        {MakeUnit(10, {MakeAction(ActionKind::Melee, 1.0, 5.0), offHand})}, {MakeUnit(1, {})}, PerfectAim(), 1);
+    StartNextTurn(state, events);
+    test.IsTrue(!UseAction(state, 1, 1, {2, {}}, events), "the off hand doesn't strike first");
+    UseAction(state, 1, 0, {2, {}}, events);
+    test.IsTrue(UseAction(state, 1, 1, {2, {}}, events), "but follows an attack");
+    test.IsTrue(!UseAction(state, 1, 1, {2, {}}, events) && FindUnit(state, 1)->actionPoints == 2, "once per turn, for free");
+    test.IsNear(FindUnit(state, 2)->health, 22.0, 1e-9, "both hits land");
 }
 
 void HandsFillUp(TestContext& test)
@@ -703,6 +794,10 @@ void AddCombatTests(std::vector<SelfTestEntry>& entries)
     entries.push_back({"Constructs take turns but don't count", ConstructsTakeTurnsButDontCount});
     entries.push_back({"Holy barriers let their own side through", HolyBarriersLetTheirOwnSideThrough});
     entries.push_back({"Gear needs a slot and a proficiency", GearNeedsSlotAndProficiency});
+    entries.push_back({"Leaving reach is punished", LeavingReachIsPunished});
+    entries.push_back({"Block needs a shield", BlockNeedsAShield});
+    entries.push_back({"Weapon masteries work", WeaponMasteriesWork});
+    entries.push_back({"Off-hand strikes follow attacks", OffHandStrikesFollowAttacks});
     entries.push_back({"Hands fill up", HandsFillUp});
     entries.push_back({"Delves wear parties down", DelvesWearPartiesDown});
     entries.push_back({"Automated fights are sound", AutomatedFightsAreSound});
