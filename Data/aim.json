@@ -1,0 +1,7 @@
+{
+  "coneHalfAngleDegrees": 4.0,
+  "referencePerception": 10,
+  "changePerPoint": 0.07,
+  "minimumDegrees": 0.25,
+  "maximumDegrees": 12.0
+}
