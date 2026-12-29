@@ -1,0 +1,27 @@
+# Unreal: generated folders, rebuilt on every machine
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+
+# Visual Studio and Rider: generated project files
+.vs/
+.idea/
+*.sln
+*.slnx
+*.suo
+*.user
+*.VC.db
+*.VC.opendb
+
+# Command-line runner build output (CMake)
+/Runner/build*/
+/Runner/out/
+
+# Reports from automated fights
+/Reports/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
