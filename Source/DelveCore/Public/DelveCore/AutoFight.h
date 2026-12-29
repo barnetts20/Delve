@@ -14,9 +14,10 @@ struct UnitReport
     std::string unit;
     int team = kPartyTeam;
     double healthShare = 0.0; // health left at the end, from 0 to 1
-    double damageDealt = 0.0; // to enemies only
+    double damageDealt = 0.0; // to enemies only; a construct's damage counts for its summoner
     double damageTaken = 0.0;
     double damagePrevented = 0.0; // by this unit's reactions
+    double healingDone = 0.0;
     int timesDowned = 0;
 };
 
@@ -41,4 +42,23 @@ DELVECORE_API Arena BuildRandomArena(std::uint64_t seed);
 // Plays a whole fight with the AI on both sides.
 DELVECORE_API FightReport RunAutoFight(const Arena& arena, const std::vector<UnitSpec>& party,
     const std::vector<UnitSpec>& enemies, const AimTuning& aim, std::uint64_t seed, CombatEvents* log = nullptr);
+
+// One fight after another, carrying wounds along, until the party loses.
+struct DelveSettings
+{
+    std::vector<std::vector<UnitSpec>> enemyGroups; // one is picked at random for each fight
+    double growthPerFight = 0.05;                   // added to enemy health and damage after every fight
+    int restoreEvery = 6;                           // fights between full restorations; 0 for never
+    int fightLimit = 100;
+};
+
+struct DelveReport
+{
+    int fightsWon = 0;
+    int rounds = 0;
+    std::vector<UnitReport> party; // totals for the whole delve
+};
+
+DELVECORE_API DelveReport RunAutoDelve(const std::vector<UnitSpec>& party, const DelveSettings& settings, const AimTuning& aim,
+    std::uint64_t seed);
 }

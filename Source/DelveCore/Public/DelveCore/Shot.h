@@ -43,7 +43,18 @@ enum class CombatEventType
     WallRaised, // targetId is the new obstacle
     WallLowered,
     HazardPlaced,
-    HazardEnded
+    HazardEnded,
+
+    Exploded, // amount is the radius
+    Healed,   // targetId gained amount health
+    Empowered,
+    Rushed,
+    Hidden,
+    Revealed,
+    Hindered,     // targetId aims and moves worse
+    Lingering,    // targetId will keep losing amount per turn
+    SanctuaryPlaced,
+    Summoned      // targetId is the construct
 };
 
 // The resolver's only output. Playback, statistics and tests all read this list.

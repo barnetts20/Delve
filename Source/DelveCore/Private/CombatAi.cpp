@@ -65,7 +65,7 @@ bool PrefersMelee(const Unit& unit)
         {
             melee = std::max(melee, action.damage);
         }
-        else if (action.kind == ActionKind::Projectile)
+        else if (action.kind == ActionKind::Projectile || action.kind == ActionKind::Mind)
         {
             ranged = std::max(ranged, action.damage * action.count);
         }
@@ -74,15 +74,51 @@ bool PrefersMelee(const Unit& unit)
 }
 
 // Hitting a carried shield is worth something, but getting around it is worth more.
-double MeleeValue(const CombatState& state, const ActionSpec& action, const Creature& attacker, const Unit& target)
+double MeleeValue(const CombatState& state, const Unit& unit, const ActionSpec& action, const Creature& attacker, const Unit& target)
 {
-    switch (CheckMeleeContact(state, attacker, target.body))
+    double value = 0.0;
+    for (const int reachedId : MeleeTargets(state, attacker, action, target.id))
     {
-    case MeleeContact::Body: return ValueOfDamage(target, action.damage, action.damage);
-    case MeleeContact::CarriedShield: return action.damage * 0.4;
-    case MeleeContact::Blocked: break;
+        const Unit& reached = *FindUnit(state, reachedId);
+        const double damage = HitDamage(unit, action) * (IsBehind(reached, attacker.feet) ? action.behindScale : 1.0);
+        const MeleeContact contact = CheckMeleeContact(state, attacker, reached.body);
+        if (contact == MeleeContact::Blocked && reachedId == target.id)
+        {
+            return 0.0;
+        }
+        const double worth = contact == MeleeContact::Body ? ValueOfDamage(reached, damage, damage)
+            : contact == MeleeContact::CarriedShield       ? damage * 0.4
+                                                           : 0.0;
+        value += reached.team == unit.team ? -1.5 * worth : worth;
     }
-    return 0.0;
+    return value;
+}
+
+// Net value of an explosion, ignoring cover.
+double BlastValue(const CombatState& state, const Unit& unit, const Vec3& feet, const ActionSpec& action, const Vec3& center)
+{
+    const double damage = HitDamage(unit, action);
+    double value = 0.0;
+    for (const Unit& other : state.units)
+    {
+        const Vec3 at = other.id == unit.id ? feet : other.body.feet;
+        const double away = std::hypot(at.x - center.x, at.y - center.y) - other.body.radius;
+        // Whoever stands near the edge may be missed, or hit by accident.
+        const double chance = std::clamp((action.radius + 0.4 - away) / 0.8, 0.0, 1.0);
+        if (other.standing && chance > 0.0)
+        {
+            value += ValueOfDamage(other, damage * chance, damage) * (other.team == unit.team ? -2.0 : 1.0);
+        }
+    }
+    return value;
+}
+
+// Healing matters most for whoever is about to go down. What is left over gets used after the fight.
+double HealValue(const Unit& ally, double amount)
+{
+    const double share = ally.health / ally.spec.health;
+    const double urgency = share < 0.35 ? 2.0 : share < 0.6 ? 1.1 : 0.0;
+    return std::min(amount, ally.spec.health - ally.health) * urgency;
 }
 
 // Where a carried shield does the most good: toward shooters with a view, and fighters close enough to charge.
@@ -96,7 +132,7 @@ double BestFacing(const CombatState& state, const Unit& unit, const Vec3& feet)
         double covered = 0.0;
         for (const Unit& other : state.units)
         {
-            if (other.team == unit.team || !other.standing)
+            if (other.team == unit.team || !IsTargetable(other, unit.team))
             {
                 continue;
             }
@@ -118,6 +154,7 @@ struct Spot
     Vec3 feet;
     double attack = 0.0; // value of the best attack from here, per action
     double danger = 0.0;
+    double support = 0.0; // value of healing in range
     double nearestEnemy = 1e9;
 };
 
@@ -130,7 +167,19 @@ Spot JudgeSpot(const CombatState& state, const Unit& unit, const Vec3& feet, int
     body.feet = feet;
     for (const Unit& other : state.units)
     {
-        if (other.team == unit.team || !other.standing)
+        if (other.team == unit.team && other.standing && other.id != unit.id && !other.spec.isConstruct)
+        {
+            for (std::size_t i = 0; i < unit.spec.actions.size(); ++i)
+            {
+                const ActionSpec& action = unit.spec.actions[i];
+                const double reach = action.radius > 0.0 ? action.radius : action.range;
+                if (action.kind == ActionKind::Heal && CanUseAction(state, unit, i) && GapBetween(body, other.body) <= reach)
+                {
+                    spot.support += HealValue(other, action.amount);
+                }
+            }
+        }
+        if (!IsTargetable(other, unit.team) || other.team == unit.team)
         {
             continue;
         }
@@ -143,18 +192,32 @@ Spot JudgeSpot(const CombatState& state, const Unit& unit, const Vec3& feet, int
         {
             continue;
         }
-        for (const ActionSpec& action : unit.spec.actions)
+        for (std::size_t i = 0; i < unit.spec.actions.size(); ++i)
         {
+            const ActionSpec& action = unit.spec.actions[i];
+            if (!IsAttack(action.kind) || !CanUseAction(state, unit, i))
+            {
+                continue;
+            }
             double value = 0.0;
             if (action.kind == ActionKind::Melee && gap <= action.range)
             {
-                value = MeleeValue(state, action, body, other);
+                value = MeleeValue(state, unit, action, body, other) / action.cost;
             }
             else if (action.kind == ActionKind::Projectile && distance <= action.range)
             {
                 const double chance =
                     QuickHitChance(exposure, distance, ShotFor(state, unit, action, other.id).coneHalfAngleDegrees);
-                value = ValueOfDamage(other, chance * action.damage * action.count, action.damage * action.count);
+                const double most = HitDamage(unit, action) * action.count;
+                value = ValueOfDamage(other, chance * most, most) / action.cost;
+            }
+            else if (action.kind == ActionKind::Mind && gap <= action.range && exposure > 0.0)
+            {
+                value = ValueOfDamage(other, HitDamage(unit, action), HitDamage(unit, action)) / action.cost;
+            }
+            else if (action.kind == ActionKind::Blast && distance <= action.range)
+            {
+                value = BlastValue(state, unit, feet, action, other.body.feet) / action.cost;
             }
             spot.attack = std::max(spot.attack, value);
         }
@@ -174,7 +237,7 @@ std::vector<Vec3> CandidateSpots(const CombatState& state, const Unit& unit, con
     // Ring each enemy with touching spots, so melee units can find one.
     for (const Unit& other : state.units)
     {
-        if (other.team == unit.team || !other.standing)
+        if (other.team == unit.team || !IsTargetable(other, unit.team))
         {
             continue;
         }
@@ -190,6 +253,13 @@ std::vector<Vec3> CandidateSpots(const CombatState& state, const Unit& unit, con
         }
     }
     return spots;
+}
+
+bool CanAttackFromSomewhere(const CombatState& state, const Unit& unit)
+{
+    const WalkMap map(state.world, state.bounds, unit.id, unit.movementLeft);
+    const std::vector<Vec3> spots = CandidateSpots(state, unit, map);
+    return std::any_of(spots.begin(), spots.end(), [&](const Vec3& feet) { return JudgeSpot(state, unit, feet).attack > 0.0; });
 }
 
 // Moves to where the unit's attacks are worth most, or toward the enemy if nothing is in range.
@@ -210,11 +280,11 @@ void MoveToAttack(CombatState& state, Unit& unit, CombatEvents& events)
         for (const Vec3& feet : spots)
         {
             const Spot spot = JudgeSpot(state, unit, feet, onlyTarget);
-            double score = spot.attack * unit.actionPoints - spot.danger * kDangerWeight * (melee ? 0.3 : 1.0);
+            double score = spot.attack * unit.actionPoints + spot.support - spot.danger * kDangerWeight * (melee ? 0.3 : 1.0);
             score -= 0.05 * Length(feet - unit.body.feet);
             if (spot.attack <= 0.0)
             {
-                score = -100.0 - spot.nearestEnemy; // only better than other spots without an attack
+                score = spot.support - 100.0 - spot.nearestEnemy; // only better than other spots without an attack
             }
             if (score > bestScore)
             {
@@ -229,6 +299,27 @@ void MoveToAttack(CombatState& state, Unit& unit, CombatEvents& events)
             return;
         }
     }
+}
+
+// Finds the safest reachable spot far enough from every enemy to hide in.
+void MoveToHide(CombatState& state, Unit& unit, const ActionSpec& hide, CombatEvents& events)
+{
+    const WalkMap map(state.world, state.bounds, unit.id, unit.movementLeft);
+    double bestScore = 1e9;
+    Vec3 best = unit.body.feet;
+    std::vector<Vec3> spots = map.ReachableSpots(kSpotSpacing);
+    spots.push_back(unit.body.feet);
+    for (const Vec3& feet : spots)
+    {
+        const Spot spot = JudgeSpot(state, unit, feet);
+        const double score = spot.danger + 0.05 * Length(feet - unit.body.feet);
+        if (spot.nearestEnemy >= hide.range + 0.1 && score < bestScore)
+        {
+            bestScore = score;
+            best = feet;
+        }
+    }
+    MoveUnit(state, unit.id, best, events);
 }
 
 void Retreat(CombatState& state, Unit& unit, CombatEvents& events)
@@ -269,7 +360,9 @@ void Consider(Choice& best, double value, std::size_t action, const ActionTarget
 }
 
 // Skips actions the rules already refused this turn, such as a wall with no room for it.
-Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vector<std::size_t>& refused, RandomStream& previewRandom)
+// Reserved points are kept for hiding at the end of the turn.
+Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vector<std::size_t>& refused, int reserved,
+    RandomStream& previewRandom)
 {
     Choice best;
     for (std::size_t index = 0; index < unit.spec.actions.size(); ++index)
@@ -279,9 +372,17 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
             continue;
         }
         const ActionSpec& action = unit.spec.actions[index];
+        if (unit.actionPoints - reserved < action.cost)
+        {
+            continue;
+        }
         for (const Unit& other : state.units)
         {
             const bool enemy = other.team != unit.team;
+            if (enemy && !IsTargetable(other, unit.team))
+            {
+                continue;
+            }
             const double gap = GapBetween(unit.body, other.body);
             switch (action.kind)
             {
@@ -308,7 +409,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 {
                     break;
                 }
-                const double most = action.damage * action.count;
+                const double most = HitDamage(unit, action) * action.count;
                 Consider(best, (ValueOfDamage(other, preview.HitChance(other.id) * most, most) - allyChance * most * 1.5) / action.cost,
                     index, {other.id, aim->point});
                 break;
@@ -316,12 +417,13 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
             case ActionKind::Melee:
                 if (enemy && other.standing && gap <= action.range && IsTargetAllowed(state, unit, action, other.id))
                 {
-                    const double value = MeleeValue(state, action, unit.body, other);
+                    const double value = MeleeValue(state, unit, action, unit.body, other);
                     Consider(best, value > 0.0 ? (value + action.push) / action.cost : 0.0, index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::Shield:
-                if (!enemy && other.standing && gap <= action.range && other.shield < action.amount * 0.5)
+                if (!enemy && other.standing && !other.spec.isConstruct && (gap <= action.range || other.id == unit.id) &&
+                    other.shield < action.amount * 0.5)
                 {
                     const double need = 1.0 - other.health / other.spec.health;
                     Consider(best, action.amount * (0.5 + 0.6 * need) / action.cost, index, {other.id, other.body.feet});
@@ -374,11 +476,152 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 break;
             }
             case ActionKind::HelpUp:
-                if (!enemy && !other.standing && gap <= action.range)
+                if (!enemy && !other.standing && other.spec.canBeHelpedUp && gap <= action.range)
                 {
                     Consider(best, 40.0 / action.cost, index, {other.id, other.body.feet});
                 }
                 break;
+            case ActionKind::Mind:
+                if (enemy && gap <= action.range && IsTargetAllowed(state, unit, action, other.id) &&
+                    FindAimPoint(state.world, unit.id, other.id))
+                {
+                    const double hinder = other.hinderedBy == kNoCreature && action.aimPenalty > 1.0 ? 3.0 : 0.0;
+                    Consider(best, (ValueOfDamage(other, HitDamage(unit, action), HitDamage(unit, action)) + hinder) / action.cost, index,
+                        {other.id, other.body.feet});
+                }
+                break;
+            case ActionKind::Blast:
+                if (enemy && Length(other.body.feet - unit.body.feet) <= action.range && IsTargetAllowed(state, unit, action, other.id))
+                {
+                    // Try the target itself, and the middle between it and each other enemy.
+                    for (const Unit& near : state.units)
+                    {
+                        const Vec3 center = (other.body.feet + near.body.feet) * 0.5;
+                        if (near.team == other.team && near.standing && Length(center - unit.body.feet) <= action.range)
+                        {
+                            Consider(best, BlastValue(state, unit, unit.body.feet, action, center) / action.cost, index, {other.id, center});
+                        }
+                    }
+                }
+                break;
+            case ActionKind::Shove:
+                if (enemy && gap <= action.range && IsTargetAllowed(state, unit, action, other.id))
+                {
+                    const Vec3 offset = other.body.feet - unit.body.feet;
+                    const Vec3 direction = NormalizeOr({offset.x, offset.y, 0.0}, {1.0, 0.0, 0.0});
+                    const bool stopped = SweepSphere(state.world, other.body.feet + Vec3{0.0, 0.0, 0.75}, direction, action.push,
+                        other.body.radius * 0.9, other.id).has_value();
+                    const bool threatens = PrefersMelee(other) && std::any_of(state.units.begin(), state.units.end(), [&](const Unit& ally)
+                        { return ally.team == unit.team && ally.standing && GapBetween(ally.body, other.body) < 2.0; });
+                    const double damage = HitDamage(unit, action) + (stopped ? 4.0 : 0.0);
+                    Consider(best, (ValueOfDamage(other, damage, damage) + (threatens ? 2.0 : 0.0)) / action.cost, index,
+                        {other.id, other.body.feet});
+                }
+                break;
+            case ActionKind::Heal:
+                if (!enemy && other.id == unit.id && action.radius > 0.0)
+                {
+                    double value = 0.0;
+                    for (const Unit& ally : state.units)
+                    {
+                        const bool reached = ally.team == unit.team && ally.standing && !ally.spec.isConstruct &&
+                            (ally.id == unit.id || GapBetween(unit.body, ally.body) <= action.radius);
+                        value += reached ? HealValue(ally, action.amount) : 0.0;
+                    }
+                    Consider(best, value / action.cost, index, {unit.id, unit.body.feet});
+                }
+                else if (!enemy && action.radius <= 0.0 && other.standing && !other.spec.isConstruct &&
+                    (other.id == unit.id || gap <= action.range))
+                {
+                    Consider(best, HealValue(other, action.amount) / action.cost, index, {other.id, other.body.feet});
+                }
+                break;
+            case ActionKind::Empower:
+                if (!enemy && other.standing && !other.spec.isConstruct && other.bonusDamage <= 0.0 &&
+                    (other.id == unit.id || gap <= action.range) && (other.id != unit.id || unit.actionPoints > action.cost))
+                {
+                    // An ally may not get to attack, and may miss.
+                    Consider(best, action.amount * 0.75 / action.cost, index, {other.id, other.body.feet});
+                }
+                break;
+            case ActionKind::Rush:
+                if (other.id == unit.id && unit.actionPoints > action.cost && unit.bonusDamage <= 0.0)
+                {
+                    Consider(best, action.damage * 0.9 / action.cost, index, {unit.id, unit.body.feet});
+                }
+                break;
+            case ActionKind::Suppress:
+                if (enemy && Length(other.body.feet - unit.body.feet) <= action.range)
+                {
+                    double value = 0.0;
+                    for (const Unit& near : state.units)
+                    {
+                        const bool reached = near.team != unit.team && near.standing && near.hinderedBy == kNoCreature &&
+                            std::hypot(near.body.feet.x - other.body.feet.x, near.body.feet.y - other.body.feet.y) <= action.radius;
+                        value += reached ? 4.0 + (action.drawsFire && near.challengedBy == kNoCreature ? 3.0 : 0.0) : 0.0;
+                    }
+                    Consider(best, value / action.cost, index, {other.id, other.body.feet});
+                }
+                break;
+            case ActionKind::Sanctuary:
+                if (other.id == unit.id)
+                {
+                    double value = 0.0;
+                    for (const Unit& ally : state.units)
+                    {
+                        value += ally.team == unit.team && ally.standing && Length(ally.body.feet - unit.body.feet) <= action.radius
+                            ? action.amount * 1.5
+                            : 0.0;
+                    }
+                    Consider(best, value / action.cost, index, {unit.id, unit.body.feet});
+                }
+                break;
+            case ActionKind::Catalyze:
+                if (enemy && gap <= action.range && !other.lingering.empty())
+                {
+                    double total = 0.0;
+                    for (const LingeringDamage& effect : other.lingering)
+                    {
+                        total += effect.damage;
+                    }
+                    Consider(best, ValueOfDamage(other, total, total) / action.cost, index, {other.id, other.body.feet});
+                }
+                break;
+            case ActionKind::Summon:
+                if (other.summonerId == unit.id && other.spec.id == action.summons && !other.standing)
+                {
+                    // Somewhere the enemy can be seen from, and out of the party's own way.
+                    double bestView = 0.0;
+                    Vec3 bestSpot;
+                    for (const double out : {1.5, 3.0, 5.0})
+                    {
+                        for (int i = 0; i < 12 && out <= action.range; ++i)
+                        {
+                            Creature body = other.body;
+                            const double angle = i * kPi / 6.0;
+                            body.feet = unit.body.feet + Vec3{std::cos(angle) * out, std::sin(angle) * out, 0.0};
+                            if (!IsStandingRoom(state, body))
+                            {
+                                continue;
+                            }
+                            double view = 0.0;
+                            for (const Unit& seen : state.units)
+                            {
+                                const bool counts = seen.team != unit.team && seen.standing;
+                                view += counts ? QuickExposure(state.world, body.feet, body.id, seen.body) : 0.0;
+                            }
+                            if (view > bestView)
+                            {
+                                bestView = view;
+                                bestSpot = body.feet;
+                            }
+                        }
+                    }
+                    Consider(best, bestView > 0.0 ? 14.0 / action.cost : 0.0, index, {other.id, bestSpot});
+                }
+                break;
+            case ActionKind::Hide:
+                break; // the end of the turn takes care of it
             }
         }
     }
@@ -437,6 +680,16 @@ void TakeAiTurn(CombatState& state, int unitId, RandomStream& previewRandom, Com
 
     std::vector<std::size_t> refused;
     int moves = 0;
+    std::optional<std::size_t> hide;
+    for (std::size_t i = 0; i < unit.spec.actions.size(); ++i)
+    {
+        hide = unit.spec.actions[i].kind == ActionKind::Hide && CanUseAction(state, unit, i) ? i : hide;
+        if (unit.spec.actions[i].kind == ActionKind::Rush && CanUseAction(state, unit, i) && !CanAttackFromSomewhere(state, unit))
+        {
+            UseAction(state, unitId, i, {unitId, unit.body.feet}, events);
+        }
+    }
+    int reserved = hide ? unit.spec.actions[*hide].cost : 0;
     if (!MoveToFallenAlly(state, unit, events))
     {
         MoveToAttack(state, unit, events);
@@ -444,7 +697,16 @@ void TakeAiTurn(CombatState& state, int unitId, RandomStream& previewRandom, Com
     }
     while (isActive() && unit.actionPoints > 0)
     {
-        const Choice choice = ChooseAction(state, unit, refused, previewRandom);
+        if (reserved > 0 && unit.actionPoints <= reserved)
+        {
+            MoveToHide(state, unit, unit.spec.actions[*hide], events);
+            if (!isActive() || UseAction(state, unitId, *hide, {unitId, unit.body.feet}, events))
+            {
+                return;
+            }
+            reserved = 0; // no way to hide, so fight on
+        }
+        const Choice choice = ChooseAction(state, unit, refused, reserved, previewRandom);
         if (choice.found)
         {
             if (!UseAction(state, unitId, choice.action, choice.target, events))
@@ -456,7 +718,16 @@ void TakeAiTurn(CombatState& state, int unitId, RandomStream& previewRandom, Com
         // Nothing useful from here. Look for a better spot, but not forever.
         if (moves >= 2 || unit.movementLeft < 0.5)
         {
-            break;
+            if (reserved == 0)
+            {
+                break;
+            }
+            MoveToHide(state, unit, unit.spec.actions[*hide], events);
+            if (isActive())
+            {
+                UseAction(state, unitId, *hide, {unitId, unit.body.feet}, events);
+            }
+            return;
         }
         MoveToAttack(state, unit, events);
         ++moves;

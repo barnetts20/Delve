@@ -55,18 +55,32 @@ Arena BuildRandomArena(std::uint64_t seed)
     return arena;
 }
 
-FightReport RunAutoFight(const Arena& arena, const std::vector<UnitSpec>& party, const std::vector<UnitSpec>& enemies,
-    const AimTuning& aim, std::uint64_t seed, CombatEvents* log)
+namespace
 {
-    CombatState state = StartCombat(arena, party, enemies, aim, seed);
+FightReport PlayFight(CombatState& state, std::uint64_t seed, CombatEvents* log)
+{
     RandomStream previewRandom(seed, StreamId::Preview);
 
     FightReport report;
     for (const Unit& unit : state.units)
     {
-        report.units.push_back({unit.spec.id, unit.team});
+        if (!unit.spec.isConstruct)
+        {
+            report.units.push_back({unit.spec.id, unit.team});
+        }
     }
-    const auto unitReport = [&report](int id) -> UnitReport& { return report.units[static_cast<std::size_t>(id - 1)]; };
+    UnitReport ignored; // constructs come after everyone else and have no report of their own
+    const auto unitReport = [&](int id) -> UnitReport&
+    {
+        const std::size_t index = static_cast<std::size_t>(id - 1);
+        ignored.team = FindUnit(state, id)->team;
+        return index < report.units.size() ? report.units[index] : ignored;
+    };
+    const auto creditFor = [&](int id) -> UnitReport&
+    {
+        const Unit* source = FindUnit(state, id);
+        return unitReport(source->summonerId != kNoCreature ? source->summonerId : id);
+    };
 
     CombatEvents events;
     while (WinningTeam(state) == kNoTeam)
@@ -78,7 +92,7 @@ FightReport RunAutoFight(const Arena& arena, const std::vector<UnitSpec>& party,
             break;
         }
         const Unit* unit = FindUnit(state, active);
-        const bool isParty = unit != nullptr && unit->team == kPartyTeam;
+        const bool isParty = unit != nullptr && unit->team == kPartyTeam && !unit->spec.isConstruct;
         if (unit != nullptr)
         {
             TakeAiTurn(state, active, previewRandom, events);
@@ -99,7 +113,7 @@ FightReport RunAutoFight(const Arena& arena, const std::vector<UnitSpec>& party,
                 ++report.projectiles;
                 break;
             case CombatEventType::CreatureHit:
-                if (hasBoth && unitReport(happened.sourceId).team == unitReport(happened.targetId).team)
+                if (hasBoth && FindUnit(state, happened.sourceId)->team == FindUnit(state, happened.targetId)->team)
                 {
                     ++report.projectileAllyHits;
                 }
@@ -110,10 +124,13 @@ FightReport RunAutoFight(const Arena& arena, const std::vector<UnitSpec>& party,
                 break;
             case CombatEventType::Damaged:
                 unitReport(happened.targetId).damageTaken += happened.amount;
-                if (hasBoth && unitReport(happened.sourceId).team != unitReport(happened.targetId).team)
+                if (hasBoth && FindUnit(state, happened.sourceId)->team != FindUnit(state, happened.targetId)->team)
                 {
-                    unitReport(happened.sourceId).damageDealt += happened.amount;
+                    creditFor(happened.sourceId).damageDealt += happened.amount;
                 }
+                break;
+            case CombatEventType::Healed:
+                unitReport(happened.sourceId).healingDone += happened.amount;
                 break;
             case CombatEventType::Reacted:
                 unitReport(happened.sourceId).damagePrevented += happened.amount;
@@ -138,6 +155,85 @@ FightReport RunAutoFight(const Arena& arena, const std::vector<UnitSpec>& party,
     for (const Unit& unit : state.units)
     {
         unitReport(unit.id).healthShare = unit.health / unit.spec.health;
+    }
+    return report;
+}
+}
+
+FightReport RunAutoFight(const Arena& arena, const std::vector<UnitSpec>& party, const std::vector<UnitSpec>& enemies,
+    const AimTuning& aim, std::uint64_t seed, CombatEvents* log)
+{
+    CombatState state = StartCombat(arena, party, enemies, aim, seed);
+    return PlayFight(state, seed, log);
+}
+
+DelveReport RunAutoDelve(const std::vector<UnitSpec>& party, const DelveSettings& settings, const AimTuning& aim, std::uint64_t seed)
+{
+    DelveReport report;
+    std::vector<double> health;
+    for (const UnitSpec& member : party)
+    {
+        report.party.push_back({member.id, kPartyTeam});
+        health.push_back(member.health);
+    }
+    RandomStream floors(seed, StreamId::Floor);
+    while (report.fightsWon < settings.fightLimit && !settings.enemyGroups.empty())
+    {
+        const std::size_t pick = std::min(settings.enemyGroups.size() - 1,
+            static_cast<std::size_t>(floors.NextUnit() * static_cast<double>(settings.enemyGroups.size())));
+        std::vector<UnitSpec> enemies = settings.enemyGroups[pick];
+        const double strength = 1.0 + settings.growthPerFight * report.fightsWon;
+        for (UnitSpec& enemy : enemies)
+        {
+            enemy.health *= strength;
+            for (ActionSpec& action : enemy.actions)
+            {
+                action.damage *= strength;
+            }
+        }
+        const std::uint64_t fightSeed = (static_cast<std::uint64_t>(floors.NextUInt32()) << 32u) | floors.NextUInt32();
+        CombatState state = StartCombat(BuildRandomArena(fightSeed), party, enemies, aim, fightSeed);
+        for (std::size_t i = 0; i < party.size(); ++i)
+        {
+            state.units[i].health = health[i];
+        }
+        const FightReport fight = PlayFight(state, fightSeed, nullptr);
+        report.rounds += fight.rounds;
+
+        CombatEvents after;
+        if (fight.winner == kPartyTeam)
+        {
+            EndCombat(state, after);
+        }
+        for (std::size_t i = 0; i < party.size(); ++i)
+        {
+            UnitReport& total = report.party[i];
+            total.damageDealt += fight.units[i].damageDealt;
+            total.damageTaken += fight.units[i].damageTaken;
+            total.damagePrevented += fight.units[i].damagePrevented;
+            total.healingDone += fight.units[i].healingDone;
+            total.timesDowned += fight.units[i].timesDowned;
+            health[i] = state.units[i].health;
+        }
+        for (const CombatEvent& e : after)
+        {
+            if (e.type == CombatEventType::Healed)
+            {
+                report.party[static_cast<std::size_t>(e.sourceId - 1)].healingDone += e.amount;
+            }
+        }
+        if (fight.winner != kPartyTeam)
+        {
+            break;
+        }
+        ++report.fightsWon;
+        if (settings.restoreEvery > 0 && report.fightsWon % settings.restoreEvery == 0)
+        {
+            for (std::size_t i = 0; i < party.size(); ++i)
+            {
+                health[i] = party[i].health;
+            }
+        }
     }
     return report;
 }

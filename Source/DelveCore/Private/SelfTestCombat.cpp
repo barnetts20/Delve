@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <utility>
 
 namespace delve
 {
@@ -325,6 +327,290 @@ void ChallengesForceAttacks(TestContext& test)
     test.IsTrue(FindUnit(state, 3)->challengedBy == kNoCreature, "the challenge ends on the challenger's next turn");
 }
 
+// Runs a user's one action against a target right next to or in front of it.
+CombatState OneActionFight(const ActionSpec& action, UnitSpec target, const Vec3& targetSpot, CombatEvents& events)
+{
+    CombatState state = StartCombat(EmptyArena({{5.0, 5.0, 0.0}}, {targetSpot}), {MakeUnit(10, {action})}, {std::move(target)}, PerfectAim(), 1);
+    StartNextTurn(state, events);
+    return state;
+}
+
+void SweepsHitEveryoneInTheArc(TestContext& test)
+{
+    ActionSpec sweep = MakeAction(ActionKind::Melee, 1.0, 5.0);
+    sweep.arcDegrees = 180.0;
+    CombatState state = StartCombat(EmptyArena({{5.0, 5.0, 0.0}, {5.0, 6.0, 0.0}}, {{6.0, 5.0, 0.0}, {5.0, 4.0, 0.0}, {4.0, 5.0, 0.0}}),
+        {MakeUnit(10, {sweep}), MakeUnit(0, {})}, {MakeUnit(1, {}), MakeUnit(1, {}), MakeUnit(1, {})}, PerfectAim(), 1);
+    CombatEvents events;
+    StartNextTurn(state, events);
+    UseAction(state, 1, 0, {3, {}}, events);
+    test.IsNear(FindUnit(state, 3)->health, 25.0, 1e-9, "the target is hit");
+    test.IsNear(FindUnit(state, 4)->health, 25.0, 1e-9, "and so is an enemy at the edge of the arc");
+    test.IsNear(FindUnit(state, 2)->health, 25.0, 1e-9, "and an ally on the other edge");
+    test.IsNear(FindUnit(state, 5)->health, 30.0, 0.0, "but not an enemy behind");
+}
+
+void HidingProtectsAndAmbushes(TestContext& test)
+{
+    ActionSpec hide = MakeAction(ActionKind::Hide, 3.0, 0.0);
+    hide.amount = 2.0;
+    const ActionSpec shoot = MakeAction(ActionKind::Projectile, 30.0, 6.0);
+    CombatState state = StartCombat(EmptyArena({{5.0, 5.0, 0.0}}, {{12.0, 5.0, 0.0}}), {MakeUnit(10, {shoot, hide})},
+        {MakeUnit(1, {shoot})}, PerfectAim(), 1);
+    CombatEvents events;
+    StartNextTurn(state, events);
+    const ActionTarget enemy{2, {12.0, 5.0, 0.9}};
+    test.IsTrue(UseAction(state, 1, 1, {1, {}}, events) && FindUnit(state, 1)->hidden, "hiding works away from enemies");
+    test.IsTrue(!MoveUnit(state, 1, {6.0, 5.0, 0.0}, events), "and ends movement for the turn");
+    StartNextTurn(state, events);
+    test.IsTrue(!UseAction(state, 2, 0, {1, {5.0, 5.0, 0.9}}, events), "someone hidden can't be targeted");
+    StartNextTurn(state, events);
+    UseAction(state, 1, 0, enemy, events);
+    test.IsNear(FindUnit(state, 2)->health, 18.0, 1e-9, "the first attack from hiding does double damage");
+    test.IsTrue(!FindUnit(state, 1)->hidden, "and gives the attacker away");
+    UseAction(state, 1, 0, enemy, events);
+    test.IsNear(FindUnit(state, 2)->health, 12.0, 1e-9, "the next one is normal");
+    MoveUnit(state, 1, {10.0, 5.0, 0.0}, events);
+    test.IsTrue(!UseAction(state, 1, 1, {1, {}}, events), "nobody can hide next to an enemy");
+}
+
+void HealingHasLimits(TestContext& test)
+{
+    ActionSpec heal = MakeAction(ActionKind::Heal, 6.0, 0.0);
+    heal.amount = 8.0;
+    heal.usesPerFight = 3;
+    CombatState state = StartCombat(EmptyArena({{5.0, 5.0, 0.0}, {5.0, 7.0, 0.0}, {18.0, 7.0, 0.0}}, {{18.0, 2.0, 0.0}}),
+        {MakeUnit(10, {heal}), MakeUnit(1, {}), MakeUnit(1, {})}, {MakeUnit(0, {})}, PerfectAim(), 1);
+    CombatEvents events;
+    StartNextTurn(state, events);
+    test.IsTrue(!UseAction(state, 1, 0, {2, {}}, events), "a full-health ally can't be healed");
+    FindUnit(state, 2)->health = 25.0;
+    FindUnit(state, 3)->health = 4.0;
+    test.IsTrue(UseAction(state, 1, 0, {2, {}}, events), "a wounded one can");
+    test.IsNear(FindUnit(state, 2)->health, 30.0, 1e-9, "up to full health and no further");
+    test.IsTrue(!UseAction(state, 1, 0, {3, {}}, events), "not from too far away");
+    EndCombat(state, events);
+    test.IsNear(FindUnit(state, 3)->health, 20.0, 1e-9, "the two unused heals go to the most wounded after the fight");
+}
+
+void LingeringDamageTicksAndCatalyzes(TestContext& test)
+{
+    ActionSpec dart = MakeAction(ActionKind::Projectile, 30.0, 4.0);
+    dart.lingerDamage = 3.0;
+    dart.lingerTurns = 2;
+    CombatState state = StartCombat(EmptyArena({{5.0, 5.0, 0.0}}, {{10.0, 5.0, 0.0}}),
+        {MakeUnit(10, {dart, MakeAction(ActionKind::Catalyze, 20.0, 0.0)})}, {MakeUnit(1, {})}, PerfectAim(), 1);
+    CombatEvents events;
+    StartNextTurn(state, events);
+    const ActionTarget target{2, {10.0, 5.0, 0.9}};
+    test.IsTrue(!UseAction(state, 1, 1, target, events), "nothing to catalyze yet");
+    UseAction(state, 1, 0, target, events);
+    UseAction(state, 1, 0, target, events);
+    UseAction(state, 1, 1, target, events);
+    test.IsNear(FindUnit(state, 2)->health, 16.0, 1e-9, "two darts for 4, then both poisons strike at once for 6");
+    for (int i = 0; i < 5; ++i)
+    {
+        StartNextTurn(state, events);
+    }
+    test.IsNear(FindUnit(state, 2)->health, 4.0, 1e-9, "both poisons strike on two turns and then end");
+}
+
+void MindAttacksSkipDefenses(TestContext& test)
+{
+    ActionSpec dread = MakeAction(ActionKind::Mind, 20.0, 6.0);
+    dread.aimPenalty = 2.0;
+    dread.moveScale = 0.5;
+    UnitSpec guarded = MakeUnit(1, {MakeAction(ActionKind::Projectile, 30.0, 1.0)});
+    guarded.armor = 5.0;
+    guarded.carriedShieldHealth = 50.0;
+    CombatEvents events;
+    CombatState state = OneActionFight(dread, guarded, {10.0, 5.0, 0.0}, events);
+    FindUnit(state, 2)->shield = 10.0;
+    test.IsTrue(UseAction(state, 1, 0, {2, {}}, events), "a target behind a shield still shows its head");
+    test.IsNear(FindUnit(state, 2)->health, 24.0, 1e-9, "armor and shields don't stop a mind attack");
+    StartNextTurn(state, events);
+    test.IsNear(FindUnit(state, 2)->movementLeft, 3.0, 1e-9, "the target moves half as far");
+    test.IsNear(FindUnit(state, 2)->aimPenalty, 2.0, 1e-9, "and aims worse");
+    StartNextTurn(state, events);
+    test.IsNear(FindUnit(state, 2)->aimPenalty, 1.0, 1e-9, "until the attacker's next turn");
+    state.world.obstacles.push_back({50, {7.5, 5.0, 1.5}, {0.2, 3.0, 1.5}});
+    test.IsTrue(!UseAction(state, 1, 0, {2, {}}, events), "a target out of sight is safe");
+}
+
+void BlastsRespectCoverAndCooldowns(TestContext& test)
+{
+    ActionSpec grenade = MakeAction(ActionKind::Blast, 15.0, 7.0);
+    grenade.radius = 2.0;
+    grenade.cooldown = 3;
+    Arena arena = EmptyArena({{4.0, 5.0, 0.0}}, {{10.0, 5.0, 0.0}, {11.0, 6.0, 0.0}, {10.0, 7.0, 0.0}});
+    arena.obstacles.push_back({50, {10.0, 6.2, 1.0}, {0.4, 0.1, 1.0}});
+    CombatState state = StartCombat(arena, {MakeUnit(10, {grenade})}, {MakeUnit(1, {}), MakeUnit(1, {}), MakeUnit(1, {})}, PerfectAim(), 1);
+    CombatEvents events;
+    StartNextTurn(state, events);
+    test.IsTrue(UseAction(state, 1, 0, {2, {10.0, 5.0, 0.0}}, events), "the first grenade is ready");
+    test.IsNear(FindUnit(state, 2)->health, 23.0, 1e-9, "it hits the target");
+    test.IsNear(FindUnit(state, 3)->health, 23.0, 1e-9, "and someone close by");
+    test.IsNear(FindUnit(state, 4)->health, 30.0, 0.0, "but not someone behind a wall");
+    int turns = 0;
+    while (!CanUseAction(state, *FindUnit(state, 1), 0) && turns < 10)
+    {
+        turns += StartNextTurn(state, events) == 1 ? 1 : 0;
+    }
+    test.IsTrue(turns == 3, "it is ready again three turns later");
+}
+
+void SupportAbilitiesWork(TestContext& test)
+{
+    ActionSpec bless = MakeAction(ActionKind::Empower, 5.0, 0.0);
+    bless.amount = 6.0;
+    ActionSpec shelter = MakeAction(ActionKind::Sanctuary, 0.0, 0.0);
+    shelter.amount = 3.0;
+    shelter.radius = 2.0;
+    ActionSpec rush = MakeAction(ActionKind::Rush, 0.0, 2.0);
+    rush.amount = 4.0;
+    ActionSpec burst = MakeAction(ActionKind::Projectile, 30.0, 4.0);
+    burst.count = 2;
+    ActionSpec suppress = MakeAction(ActionKind::Suppress, 20.0, 0.0);
+    suppress.radius = 2.0;
+    suppress.aimPenalty = 1.5;
+    suppress.drawsFire = true;
+    CombatState state = StartCombat(EmptyArena({{5.0, 5.0, 0.0}, {5.0, 6.0, 0.0}}, {{12.0, 5.0, 0.0}}),
+        {MakeUnit(10, {bless, shelter, suppress}), MakeUnit(9, {rush, burst})}, {MakeUnit(1, {MakeAction(ActionKind::Projectile, 30.0, 5.0)})}, PerfectAim(), 1);
+    CombatEvents events;
+    StartNextTurn(state, events);
+    test.IsTrue(UseAction(state, 1, 0, {2, {}}, events) && UseAction(state, 1, 1, {}, events), "bless an ally and open a sanctuary");
+    UseAction(state, 1, 2, {3, {12.0, 5.0, 0.0}}, events);
+    test.IsTrue(FindUnit(state, 3)->challengedBy == 1 && FindUnit(state, 3)->aimPenalty == 1.5, "suppressing fire draws its targets and spoils their aim");
+    StartNextTurn(state, events);
+    UseAction(state, 2, 1, {3, {12.0, 5.0, 0.9}}, events);
+    test.IsNear(FindUnit(state, 3)->health, 16.0, 1e-9, "a two-shot burst carries the 6 extra damage once in total");
+    UseAction(state, 2, 0, {}, events);
+    test.IsNear(FindUnit(state, 2)->movementLeft, 10.0, 1e-9, "a rush adds movement");
+    StartNextTurn(state, events);
+    UseAction(state, 3, 0, {1, {5.0, 5.0, 0.9}}, events);
+    test.IsNear(FindUnit(state, 1)->health, 28.0, 1e-9, "the sanctuary takes 3 off a hit");
+}
+
+void ConstructsTakeTurnsButDontCount(TestContext& test)
+{
+    auto gun = std::make_shared<UnitSpec>(MakeUnit(0, {MakeAction(ActionKind::Projectile, 30.0, 40.0)}));
+    gun->id = "gun";
+    gun->isConstruct = true;
+    gun->canBeHelpedUp = false;
+    ActionSpec deploy = MakeAction(ActionKind::Summon, 3.0, 0.0);
+    deploy.summons = "gun";
+    deploy.summonSpec = gun;
+    CombatState state = StartCombat(EmptyArena({{5.0, 5.0, 0.0}}, {{12.0, 5.0, 0.0}, {12.0, 8.0, 0.0}}), {MakeUnit(10, {deploy})},
+        {MakeUnit(1, {MakeAction(ActionKind::Projectile, 30.0, 40.0)}), MakeUnit(0, {})}, PerfectAim(), 1);
+    CombatEvents events;
+    test.IsTrue(StartNextTurn(state, events) == 1 && FindUnit(state, 4) != nullptr && !FindUnit(state, 4)->standing, "a construct waits off the field");
+    test.IsTrue(!UseAction(state, 1, 0, {4, {5.3, 5.0, 0.0}}, events), "it needs room to stand");
+    test.IsTrue(UseAction(state, 1, 0, {4, {7.0, 6.0, 0.0}}, events), "and is placed in the open");
+    test.IsTrue(StartNextTurn(state, events) == 4, "it acts right after its owner");
+    UseAction(state, 4, 0, {3, {12.0, 8.0, 0.9}}, events);
+    test.IsTrue(!FindUnit(state, 3)->standing, "and attacks");
+    StartNextTurn(state, events);
+    UseAction(state, 2, 0, {1, {5.0, 5.0, 0.9}}, events);
+    test.IsTrue(WinningTeam(state) == kEnemyTeam, "a construct alone doesn't keep the party in the fight");
+}
+
+void HolyBarriersLetTheirOwnSideThrough(TestContext& test)
+{
+    ActionSpec raise = MakeAction(ActionKind::RaiseWall, 1.0, 0.0);
+    raise.radius = 0.9;
+    CombatEvents events;
+    CombatState state = StartCombat(EmptyArena({{5.0, 5.0, 0.0}}, {{12.0, 5.0, 0.0}}),
+        {MakeUnit(10, {raise, MakeAction(ActionKind::Projectile, 30.0, 10.0)})}, {MakeUnit(1, {})}, PerfectAim(), 1);
+    StartNextTurn(state, events);
+    UseAction(state, 1, 0, {2, {12.0, 5.0, 0.0}}, events);
+    UseAction(state, 1, 1, {2, {12.0, 5.0, 0.9}}, events);
+    test.IsNear(FindUnit(state, 2)->health, 20.0, 1e-9, "the party shoots out through its own barrier");
+}
+
+void GearNeedsSlotAndProficiency(TestContext& test)
+{
+    const std::string json = R"({
+"items": [
+{"id": "club", "slot": "mainHand", "proficiency": "blunt", "action": {"kind": "melee", "cost": 1, "range": 1, "damage": 3}},
+{"id": "axe", "slot": "mainHand", "proficiency": "blade", "action": {"kind": "melee", "cost": 1, "range": 1, "damage": 9}},
+{"id": "plate", "slot": "armor", "proficiency": "heavy armor", "armor": 3, "moveMeters": -1}],
+"classes": [{"id": "fighter", "reaction": {"kind": "self", "reduction": 6}, "proficiencies": ["blunt", "blade"], "slots": ["mainHand", "armor"]}],
+"units": [{"id": "a", "class": "fighter", "health": 10, "moveMeters": 6, "perception": 10, "initiative": 1, "actionPoints": 2,
+"proficiencies": ["heavy armor"], "equipment": ["club", "plate"], "actions": []}],
+"testParty": ["a"], "testEnemies": ["a"]})";
+    UnitCatalog catalog;
+    std::string error;
+    test.IsTrue(LoadUnitCatalog(json, "units.json", catalog, error), "classes and gear load: " + error);
+    if (catalog.units.empty())
+    {
+        return;
+    }
+    UnitSpec unit = catalog.units[0];
+    test.IsTrue(unit.armor == 3.0 && unit.moveMeters == 5.0 && unit.reaction.reduction == 6.0, "gear and class both count");
+    test.IsTrue(Equip(unit, *catalog.FindItem("axe")) && unit.actions.size() == 1 && unit.actions[0].damage == 9.0, "a new weapon replaces the old one's attack");
+    unit.proficiencies = {"blunt"};
+    test.IsTrue(!Equip(unit, *catalog.FindItem("plate")), "no proficiency, no plate");
+
+    std::string unproficient = json;
+    unproficient.replace(unproficient.find("[\"heavy armor\"]"), 15, "[]");
+    test.IsTrue(!LoadUnitCatalog(unproficient, "units.json", catalog, error) &&
+            error.find("can't equip \"plate\": it needs a free armor slot and proficiency with heavy armor") != std::string::npos,
+        "the loader explains what is missing, got: " + error);
+}
+
+void HandsFillUp(TestContext& test)
+{
+    ItemSpec mace;
+    mace.id = "mace";
+    mace.slot = "mainHand";
+    mace.proficiency = "any";
+    ItemSpec greatsword = mace;
+    greatsword.id = "greatsword";
+    greatsword.twoHanded = true;
+    ItemSpec symbol = mace;
+    symbol.id = "symbol";
+    symbol.slot = "symbol";
+    symbol.alternateSlot = "offHand";
+    ItemSpec shield = mace;
+    shield.id = "shield";
+    shield.slot = "offHand";
+    shield.carriedShieldHealth = 20.0;
+
+    UnitSpec healer;
+    healer.proficiencies = {"any"};
+    healer.slots = {"mainHand", "offHand"};
+    test.IsTrue(Equip(healer, mace) && Equip(healer, symbol) && healer.equipment.size() == 2, "a mace leaves the off hand free for a symbol");
+    test.IsTrue(Equip(healer, greatsword) && healer.equipment.size() == 1, "a greatsword takes both hands");
+    test.IsTrue(Equip(healer, symbol) && healer.equipment.size() == 1 && healer.equipment[0].id == "symbol", "and has to go before the symbol comes back");
+
+    UnitSpec knight = healer;
+    knight.equipment.clear();
+    knight.slots.push_back("symbol");
+    test.IsTrue(Equip(knight, greatsword) && Equip(knight, symbol) && knight.equipment.size() == 2, "a symbol slot leaves both hands free");
+    test.IsTrue(Equip(knight, shield) && knight.equipment.size() == 2 && knight.carriedShieldHealth == 20.0, "a shield replaces the greatsword, not the symbol");
+}
+
+void DelvesWearPartiesDown(TestContext& test)
+{
+    DelveSettings settings;
+    settings.enemyGroups = {{MakeUnit(5, {MakeAction(ActionKind::Projectile, 30.0, 6.0)})}};
+    settings.growthPerFight = 0.2;
+    const std::vector<UnitSpec> party{MakeUnit(12, {MakeAction(ActionKind::Projectile, 30.0, 8.0)}), MakeUnit(8, {MakeAction(ActionKind::Projectile, 30.0, 8.0)})};
+    const AimTuning aim{4.0, 10.0, 0.07, 0.25, 12.0};
+    int restored = 0;
+    int unrestored = 0;
+    for (std::uint64_t seed = 1; seed <= 6; ++seed)
+    {
+        settings.restoreEvery = 2;
+        const DelveReport often = RunAutoDelve(party, settings, aim, seed);
+        test.IsTrue(often.fightsWon == RunAutoDelve(party, settings, aim, seed).fightsWon, "the same seed plays the same delve");
+        settings.restoreEvery = 0;
+        restored += often.fightsWon;
+        unrestored += RunAutoDelve(party, settings, aim, seed).fightsWon;
+    }
+    test.IsTrue(restored > unrestored, "restoration gets a party deeper");
+}
+
 void AutomatedFightsAreSound(TestContext& test)
 {
     ActionSpec blow = MakeAction(ActionKind::Melee, 0.8, 8.0);
@@ -407,6 +693,18 @@ void AddCombatTests(std::vector<SelfTestEntry>& entries)
     entries.push_back({"Shields never block their owner", ShieldsNeverBlockTheirOwner});
     entries.push_back({"Armor favors heavy hits", ArmorFavorsHeavyHits});
     entries.push_back({"Challenges force attacks", ChallengesForceAttacks});
+    entries.push_back({"Sweeps hit everyone in the arc", SweepsHitEveryoneInTheArc});
+    entries.push_back({"Hiding protects and ambushes", HidingProtectsAndAmbushes});
+    entries.push_back({"Healing has limits", HealingHasLimits});
+    entries.push_back({"Lingering damage ticks and catalyzes", LingeringDamageTicksAndCatalyzes});
+    entries.push_back({"Mind attacks skip defenses", MindAttacksSkipDefenses});
+    entries.push_back({"Blasts respect cover and cooldowns", BlastsRespectCoverAndCooldowns});
+    entries.push_back({"Support abilities work", SupportAbilitiesWork});
+    entries.push_back({"Constructs take turns but don't count", ConstructsTakeTurnsButDontCount});
+    entries.push_back({"Holy barriers let their own side through", HolyBarriersLetTheirOwnSideThrough});
+    entries.push_back({"Gear needs a slot and a proficiency", GearNeedsSlotAndProficiency});
+    entries.push_back({"Hands fill up", HandsFillUp});
+    entries.push_back({"Delves wear parties down", DelvesWearPartiesDown});
     entries.push_back({"Automated fights are sound", AutomatedFightsAreSound});
     entries.push_back({"Unit data is checked", UnitDataIsChecked});
 }

@@ -74,7 +74,7 @@ WalkMap::WalkMap(const CollisionWorld& world, const WalkBounds& inBounds, int mo
     {
         const double bottom = obstacle.center.z - obstacle.halfSize.z;
         const double top = obstacle.center.z + obstacle.halfSize.z;
-        if (obstacle.ownerId == moverId || top <= floorHeight + kStepHeight || bottom >= floorHeight + mover->height)
+        if (obstacle.ownerId == moverId || obstacle.letsThroughTeam == mover->team || top <= floorHeight + kStepHeight || bottom >= floorHeight + mover->height)
         {
             continue;
         }

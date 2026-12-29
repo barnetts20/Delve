@@ -17,6 +17,13 @@ inline constexpr int kEnemyTeam = 1;
 inline constexpr int kNoTeam = -1;
 inline constexpr double kTurnCostPerDegree = 1.0 / 90.0; // meters of movement
 
+struct LingeringDamage
+{
+    int sourceId = kNoCreature;
+    double damage = 0.0;
+    int turnsLeft = 0;
+};
+
 struct Unit
 {
     int id = kNoCreature; // also the id of its creature in the collision world
@@ -34,6 +41,18 @@ struct Unit
     int markedBy = kNoCreature;
     int challengedBy = kNoCreature;
     std::vector<int> actionsUsed; // indexes of once-per-turn actions used this turn
+    std::vector<int> usesSpent;   // by action, over the whole fight
+    std::vector<int> readyOnTurn; // by action, for those with a cooldown
+    int turnsTaken = 0;
+
+    bool hidden = false;       // the other side can't target it, but can still hit it
+    double ambushScale = 1.0;  // multiplies its next attack while hidden
+    double bonusDamage = 0.0;  // added to its next attack
+    int hinderedBy = kNoCreature;
+    double aimPenalty = 1.0;
+    double moveScale = 1.0;
+    std::vector<LingeringDamage> lingering;
+    int summonerId = kNoCreature; // only for constructs, which wait off the field until summoned
 };
 
 struct HazardArea
@@ -43,6 +62,15 @@ struct HazardArea
     double radius = 0.0;
     double damage = 0.0;
     int roundsLeft = 0;
+};
+
+struct SanctuaryArea
+{
+    int ownerId = kNoCreature;
+    int team = kNoTeam;
+    Vec3 center;
+    double radius = 0.0;
+    double reduction = 0.0;
 };
 
 struct RaisedWall
@@ -68,6 +96,7 @@ struct CombatState
     std::vector<int> turnOrder;
     std::vector<HazardArea> hazards;
     std::vector<RaisedWall> walls;
+    std::vector<SanctuaryArea> sanctuaries;
     RandomStream random{0, StreamId::Combat};
     int turnIndex = -1;
     int round = 0;
@@ -103,6 +132,25 @@ DELVECORE_API bool UseAction(CombatState& state, int unitId, std::size_t actionI
 
 // The winning team, or kNoTeam while both sides are standing.
 DELVECORE_API int WinningTeam(const CombatState& state);
+
+// After a win, everyone gets back up and unused healing is spent, so nobody has to stall the last enemy.
+DELVECORE_API void EndCombat(CombatState& state, CombatEvents& events);
+
+DELVECORE_API bool IsAttack(ActionKind kind);
+
+// Standing, and not hidden from that team.
+DELVECORE_API bool IsTargetable(const Unit& target, int byTeam);
+
+// Damage of each hit, with hiding and other bonuses counted in.
+DELVECORE_API double HitDamage(const Unit& attacker, const ActionSpec& action);
+
+DELVECORE_API bool IsBehind(const Unit& target, const Vec3& attackerFeet);
+
+// Everyone a melee action would reach when swung at a target, allies included.
+DELVECORE_API std::vector<int> MeleeTargets(const CombatState& state, const Creature& attacker, const ActionSpec& action, int targetId);
+
+// Whether a construct could be placed here.
+DELVECORE_API bool IsStandingRoom(const CombatState& state, const Creature& body);
 
 DELVECORE_API ShotSpec ShotFor(const CombatState& state, const Unit& shooter, const ActionSpec& action, int targetId);
 

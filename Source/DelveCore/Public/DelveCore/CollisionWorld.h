@@ -25,7 +25,8 @@ struct Obstacle
     Vec3 center;
     Vec3 halfSize;
     double yawDegrees = 0.0;
-    int ownerId = -1; // a carried shield never blocks the creature holding it
+    int ownerId = -1;         // a carried shield never blocks the creature holding it
+    int letsThroughTeam = -1; // a holy barrier only stops the other side
 };
 
 enum class HitKind

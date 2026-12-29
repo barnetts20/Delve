@@ -191,9 +191,22 @@ std::optional<SweepHit> SweepSphere(const CollisionWorld& world, const Vec3& sta
     double bestDistance = kNoHit;
     SweepHit best;
 
+    const auto isOpenTo = [&world, ignoreCreatureId](const Obstacle& obstacle)
+    {
+        if (ignoreCreatureId == kNoCreature)
+        {
+            return false;
+        }
+        if (obstacle.ownerId == ignoreCreatureId)
+        {
+            return true;
+        }
+        const Creature* mover = obstacle.letsThroughTeam >= 0 ? FindCreature(world, ignoreCreatureId) : nullptr;
+        return mover != nullptr && mover->team == obstacle.letsThroughTeam;
+    };
     for (const Obstacle& obstacle : world.obstacles)
     {
-        if (ignoreCreatureId != kNoCreature && obstacle.ownerId == ignoreCreatureId)
+        if (isOpenTo(obstacle))
         {
             continue;
         }

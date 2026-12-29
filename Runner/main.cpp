@@ -4,12 +4,16 @@
 #include "DelveCore/SelfTest.h"
 #include "DelveCore/TestRoom.h"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace
@@ -114,10 +118,10 @@ bool LoadTestFight(TestFight& fight, const std::string& partyList = "", const st
 }
 
 // Plays one fight and prints every event, for reading along.
-int RunOneFight(std::uint64_t seed)
+int RunOneFight(std::uint64_t seed, const std::string& partyList, const std::string& enemyList)
 {
     TestFight fight;
-    if (!LoadTestFight(fight))
+    if (!LoadTestFight(fight, partyList, enemyList))
     {
         return 1;
     }
@@ -126,8 +130,12 @@ int RunOneFight(std::uint64_t seed)
         delve::RunAutoFight(delve::BuildRandomArena(seed), fight.party, fight.enemies, fight.aim, seed, &log);
     const auto name = [&report](int id)
     {
-        const bool known = id > 0 && id <= static_cast<int>(report.units.size());
-        return known ? report.units[static_cast<std::size_t>(id - 1)].unit + "#" + std::to_string(id) : std::string("cover");
+        if (id <= 0 || id >= 100)
+        {
+            return std::string("cover");
+        }
+        const bool isMember = id <= static_cast<int>(report.units.size());
+        return (isMember ? report.units[static_cast<std::size_t>(id - 1)].unit : std::string("construct")) + "#" + std::to_string(id);
     };
     for (const delve::CombatEvent& e : log)
     {
@@ -154,6 +162,16 @@ int RunOneFight(std::uint64_t seed)
         case delve::CombatEventType::CarriedShieldBroken: std::printf("     %s's shield breaks\n", target.c_str()); break;
         case delve::CombatEventType::WallRaised: std::printf("   raises a wall\n"); break;
         case delve::CombatEventType::HazardPlaced: std::printf("   burns the ground at (%.1f, %.1f)\n", e.to.x, e.to.y); break;
+        case delve::CombatEventType::Exploded: std::printf("   explosion at (%.1f, %.1f)\n", e.to.x, e.to.y); break;
+        case delve::CombatEventType::Healed: std::printf("   heals %s for %.0f\n", target.c_str(), e.amount); break;
+        case delve::CombatEventType::Empowered: std::printf("   empowers %s by %.0f\n", target.c_str(), e.amount); break;
+        case delve::CombatEventType::Rushed: std::printf("   rushes\n"); break;
+        case delve::CombatEventType::Hidden: std::printf("   hides\n"); break;
+        case delve::CombatEventType::Revealed: std::printf("     %s is revealed\n", target.c_str()); break;
+        case delve::CombatEventType::Hindered: std::printf("   hinders %s\n", target.c_str()); break;
+        case delve::CombatEventType::Lingering: std::printf("     %s will lose %.0f more each turn\n", target.c_str(), e.amount); break;
+        case delve::CombatEventType::SanctuaryPlaced: std::printf("   creates a sanctuary\n"); break;
+        case delve::CombatEventType::Summoned: std::printf("   summons %s\n", target.c_str()); break;
         default: break;
         }
     }
@@ -206,6 +224,7 @@ int RunManyFights(int count, const std::string& partyList, const std::string& en
             totals[u].damageDealt += unit.damageDealt;
             totals[u].damageTaken += unit.damageTaken;
             totals[u].damagePrevented += unit.damagePrevented;
+            totals[u].healingDone += unit.healingDone;
             totals[u].timesDowned += unit.timesDowned;
             if (unit.team == delve::kPartyTeam)
             {
@@ -233,11 +252,154 @@ int RunManyFights(int count, const std::string& partyList, const std::string& en
             std::printf("%6zu  %5.1f%%\n", r, 100 * roundCounts[r] / n);
         }
     }
-    std::printf("\n%-14s %8s %8s %10s %8s %12s\n", "Unit", "dealt", "taken", "prevented", "downed", "health left");
+    std::printf("\n%-14s %8s %8s %10s %8s %8s %12s\n", "Unit", "dealt", "taken", "prevented", "healed", "downed", "health left");
     for (const delve::UnitReport& unit : totals)
     {
-        std::printf("%-14s %8.1f %8.1f %10.1f %8.2f %11.0f%%\n", unit.unit.c_str(), unit.damageDealt / n, unit.damageTaken / n,
-            unit.damagePrevented / n, unit.timesDowned / n, 100 * unit.healthShare / n);
+        std::printf("%-14s %8.1f %8.1f %10.1f %8.1f %8.2f %11.0f%%\n", unit.unit.c_str(), unit.damageDealt / n, unit.damageTaken / n,
+            unit.damagePrevented / n, unit.healingDone / n, unit.timesDowned / n, 100 * unit.healthShare / n);
+    }
+    return 0;
+}
+
+struct DelveSummary
+{
+    double averageWon = 0.0;
+    int medianWon = 0;
+    int bestWon = 0;
+    double roundsPerFight = 0.0;
+    std::vector<delve::UnitReport> party; // averages per fight
+};
+
+// Splits the delves over the processor's cores. The results don't depend on how many there are.
+DelveSummary RunManyDelves(int count, const TestFight& fight, const delve::DelveSettings& settings)
+{
+    std::vector<delve::DelveReport> reports(static_cast<std::size_t>(count));
+    std::atomic<int> next{0};
+    const auto work = [&]
+    {
+        for (int i = next++; i < count; i = next++)
+        {
+            reports[static_cast<std::size_t>(i)] =
+                delve::RunAutoDelve(fight.party, settings, fight.aim, static_cast<std::uint64_t>(i) + 1);
+        }
+    };
+    std::vector<std::thread> threads;
+    for (unsigned int i = 1; i < std::max(1u, std::thread::hardware_concurrency()); ++i)
+    {
+        threads.emplace_back(work);
+    }
+    work();
+    for (std::thread& thread : threads)
+    {
+        thread.join();
+    }
+
+    DelveSummary summary;
+    std::vector<int> won;
+    double fights = 0.0;
+    double rounds = 0.0;
+    summary.party.resize(fight.party.size());
+    for (const delve::DelveReport& report : reports)
+    {
+        won.push_back(report.fightsWon);
+        fights += report.fightsWon + (report.fightsWon < settings.fightLimit ? 1 : 0); // the last one was lost
+        rounds += report.rounds;
+        summary.averageWon += static_cast<double>(report.fightsWon) / count;
+        for (std::size_t u = 0; u < report.party.size(); ++u)
+        {
+            summary.party[u].unit = report.party[u].unit;
+            summary.party[u].damageDealt += report.party[u].damageDealt;
+            summary.party[u].damageTaken += report.party[u].damageTaken;
+            summary.party[u].damagePrevented += report.party[u].damagePrevented;
+            summary.party[u].healingDone += report.party[u].healingDone;
+            summary.party[u].timesDowned += report.party[u].timesDowned;
+        }
+    }
+    std::sort(won.begin(), won.end());
+    summary.medianWon = won[won.size() / 2];
+    summary.bestWon = won.back();
+    summary.roundsPerFight = rounds / fights;
+    for (delve::UnitReport& unit : summary.party)
+    {
+        unit.damageDealt /= fights;
+        unit.damageTaken /= fights;
+        unit.damagePrevented /= fights;
+        unit.healingDone /= fights;
+    }
+    return summary;
+}
+
+bool LoadDelve(const std::string& partyList, TestFight& fight, delve::DelveSettings& settings)
+{
+    if (!LoadTestFight(fight, partyList))
+    {
+        return false;
+    }
+    for (const char* group : {"brute,brute,gunner,gunner,gunner", "brute,brute,brute,brute,brute", "gunner,gunner,gunner,gunner,gunner"})
+    {
+        TestFight other;
+        if (!LoadTestFight(other, "", group))
+        {
+            return false;
+        }
+        settings.enemyGroups.push_back(other.enemies);
+    }
+    return true;
+}
+
+// How deep one party gets when fights keep coming.
+int RunDelves(int count, const std::string& partyList)
+{
+    TestFight fight;
+    delve::DelveSettings settings;
+    if (count < 1 || !LoadDelve(partyList, fight, settings))
+    {
+        return 1;
+    }
+    const DelveSummary summary = RunManyDelves(count, fight, settings);
+    std::printf("Fights won   average %.1f, median %d, best %d\n", summary.averageWon, summary.medianWon, summary.bestWon);
+    std::printf("Rounds       %.1f per fight\n\n%-14s %8s %8s %10s %8s\n", summary.roundsPerFight, "Per fight", "dealt", "taken", "prevented", "healed");
+    for (const delve::UnitReport& unit : summary.party)
+    {
+        std::printf("%-14s %8.1f %8.1f %10.1f %8.1f\n", unit.unit.c_str(), unit.damageDealt, unit.damageTaken, unit.damagePrevented, unit.healingDone);
+    }
+    return 0;
+}
+
+// Tries every subclass in the slot it is meant for, with the rest of the party unchanged.
+int RunRoster(int count)
+{
+    const std::vector<std::pair<std::string, std::vector<std::string>>> slots{
+        {"defender", {"defender", "commander", "paladin"}},
+        {"doctor", {"doctor", "apostle"}},
+        {"specialist", {"specialist", "berserker", "skulker", "sniper", "esper", "illusionist", "tinkerer", "biochemist", "crusader"}},
+        {"elementalist", {"elementalist"}},
+    };
+    const std::vector<std::string> usual{"defender", "specialist", "elementalist", "doctor"};
+    std::printf("%-14s %-14s %10s %8s %8s %8s %10s %8s\n", "Subclass", "instead of", "fights won", "rounds", "dealt", "taken", "prevented", "healed");
+    for (const auto& [slot, subclasses] : slots)
+    {
+        for (const std::string& subclass : subclasses)
+        {
+            std::string party;
+            std::size_t position = 0;
+            for (std::size_t i = 0; i < usual.size(); ++i)
+            {
+                position = usual[i] == slot ? i : position;
+                party += (i > 0 ? "," : "") + (usual[i] == slot ? subclass : usual[i]);
+            }
+            TestFight fight;
+            delve::DelveSettings settings;
+            if (count < 1 || !LoadDelve(party, fight, settings))
+            {
+                return 1;
+            }
+            const DelveSummary summary = RunManyDelves(count, fight, settings);
+            const delve::UnitReport& unit = summary.party[position];
+            std::printf("%-14s %-14s %10.1f %8.1f %8.1f %8.1f %10.1f %8.1f\n", subclass.c_str(), slot.c_str(), summary.averageWon,
+                summary.roundsPerFight, unit.damageDealt, unit.damageTaken, unit.damagePrevented, unit.healingDone);
+            std::fflush(stdout);
+        }
     }
     return 0;
 }
@@ -325,7 +487,15 @@ int main(int argc, char** argv)
     }
     if (command == "fight")
     {
-        return RunOneFight(argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 1);
+        return RunOneFight(argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 1, argc > 3 ? argv[3] : "", argc > 4 ? argv[4] : "");
+    }
+    if (command == "delves")
+    {
+        return RunDelves(argc > 2 ? std::atoi(argv[2]) : 50, argc > 3 ? argv[3] : "");
+    }
+    if (command == "roster")
+    {
+        return RunRoster(argc > 2 ? std::atoi(argv[2]) : 50);
     }
     if (command == "fights")
     {
@@ -335,10 +505,14 @@ int main(int argc, char** argv)
     std::printf("Usage: delve <command>\n\n"
                 "  test            run the rules tests\n"
                 "  hit-report      hit chance by Perception, distance and cover, as CSV\n"
-                "  fight [seed]    play one automated fight and print what happens\n"
+                "  fight [seed] [party] [enemies]\n"
+                "                  play one automated fight and print what happens\n"
                 "  fights [count] [party] [enemies]\n"
                 "                  play many automated fights and print averages; each side is a\n"
                 "                  list such as defender,specialist,elementalist,doctor\n"
+                "  delves [count] [party]\n"
+                "                  how many fights in a row a party wins as enemies get stronger\n"
+                "  roster [count]  the same for every subclass, each in the slot it is meant for\n"
                 "  speed           how many shots per second the core can resolve\n");
     return command.empty() ? 0 : 1;
 }

@@ -23,8 +23,9 @@ else()
     -fno-exceptions -fno-rtti)
 endif()
 
+find_package(Threads REQUIRED)
 add_executable(delve main.cpp)
-target_link_libraries(delve PRIVATE DelveCore)
+target_link_libraries(delve PRIVATE DelveCore Threads::Threads)
 target_compile_definitions(delve PRIVATE DELVE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../Data")
 
 enable_testing()

@@ -29,7 +29,7 @@ cmake -S Runner -B Runner/build
 cmake --build Runner/build --config Release
 ```
 
-Units, their actions and the test fight are in `Data/units.json`. Accuracy is in `Data/aim.json`. Change a number and run again; nothing needs rebuilding.
+Items, classes, units and the test fight are in `Data/units.json`. A unit gets its class's reaction, proficiencies and slots, then adds its own. Accuracy is in `Data/aim.json`. Change a number and run again; nothing needs rebuilding.
 
 The program is `Runner/build/delve`, or `Runner\build\Release\delve.exe` with Visual Studio.
 
@@ -37,6 +37,8 @@ The program is `Runner/build/delve`, or `Runner\build\Release\delve.exe` with Vi
 | --- | --- |
 | `delve test` | Runs the rules tests |
 | `delve hit-report` | Hit chance by Perception, distance and cover, as CSV |
-| `delve fight [seed]` | Plays one automated fight and prints what happens |
+| `delve fight [seed] [party] [enemies]` | Plays one automated fight and prints what happens |
 | `delve fights [count] [party] [enemies]` | Plays many automated fights and prints averages. Each side is a list such as `defender,specialist,elementalist,doctor` |
+| `delve delves [count] [party]` | How many fights in a row a party wins while enemies get stronger. Wounds carry over, with a full restoration every 6 fights |
+| `delve roster [count]` | The same for every subclass, each in the slot it is meant for |
 | `delve speed` | Shots resolved per second |
