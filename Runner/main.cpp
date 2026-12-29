@@ -1,6 +1,7 @@
 #include "DelveCore/AimPreview.h"
 #include "DelveCore/AimTuning.h"
 #include "DelveCore/AutoFight.h"
+#include "DelveCore/Milestones.h"
 #include "DelveCore/SelfTest.h"
 #include "DelveCore/TestRoom.h"
 
@@ -338,13 +339,18 @@ DelveSummary RunManyDelves(int count, const TestFight& fight, const delve::Delve
     return summary;
 }
 
-bool LoadDelve(const std::string& partyList, TestFight& fight, delve::DelveSettings& settings)
+// Small groups are three stronger enemies instead of five.
+bool LoadDelve(const std::string& partyList, TestFight& fight, delve::DelveSettings& settings, bool smallGroups = false)
 {
     if (!LoadTestFight(fight, partyList))
     {
         return false;
     }
-    for (const char* group : {"brute,brute,gunner,gunner,gunner", "brute,brute,brute,brute,brute", "gunner,gunner,gunner,gunner,gunner"})
+    settings.startStrength = smallGroups ? 1.35 : 1.0;
+    const std::vector<std::string> groups = smallGroups
+        ? std::vector<std::string>{"brute,gunner,gunner", "brute,brute,brute", "gunner,gunner,gunner"}
+        : std::vector<std::string>{"brute,brute,gunner,gunner,gunner", "brute,brute,brute,brute,brute", "gunner,gunner,gunner,gunner,gunner"};
+    for (const std::string& group : groups)
     {
         TestFight other;
         if (!LoadTestFight(other, "", group))
@@ -408,6 +414,112 @@ int RunRoster(int count)
             std::printf("%-14s %-14s %10.1f %8.1f %8.1f %8.1f %10.1f %8.1f\n", subclass.c_str(), slot.c_str(), summary.averageWon,
                 summary.roundsPerFight, unit.damageDealt, unit.damageTaken, unit.damagePrevented, unit.healingDone);
             std::fflush(stdout);
+        }
+    }
+    return 0;
+}
+
+bool LoadAllMilestones(std::vector<delve::MilestoneSpec>& out)
+{
+    std::string units;
+    std::string milestones;
+    std::string error;
+    delve::UnitCatalog catalog;
+    if (!ReadDataFile("units.json", units) || !ReadDataFile("milestones.json", milestones))
+    {
+        return false;
+    }
+    if (!delve::LoadUnitCatalog(units, "Data/units.json", catalog, error) ||
+        !delve::LoadMilestones(milestones, "Data/milestones.json", catalog, out, error))
+    {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return false;
+    }
+    return true;
+}
+
+// What each milestone adds on its own, with the same delves played with and without it.
+// A milestone that needs another is compared with having only that one.
+int RunMilestones(int count, const std::string& subclassList, const std::string& only, bool smallGroups)
+{
+    std::vector<delve::MilestoneSpec> milestones;
+    if (count < 1 || !LoadAllMilestones(milestones))
+    {
+        return 1;
+    }
+    std::istringstream names(subclassList);
+    std::printf("%-12s %-24s %6s %6s %7s %7s %7s\n", "Subclass", "Milestone", "won", "gain", "dealt", "taken", "healed");
+    for (std::string subclass; std::getline(names, subclass, ',');)
+    {
+        const bool isTank = subclass == "defender" || subclass == "commander" || subclass == "paladin";
+        const bool isHealer = subclass == "doctor" || subclass == "apostle";
+        const bool isUsualCaster = subclass == "elementalist";
+        const std::size_t position = isTank ? 0u : isHealer ? 3u : isUsualCaster ? 2u : 1u;
+        std::vector<std::string> party{"defender", "specialist", "elementalist", "doctor"};
+        party[position] = subclass;
+        TestFight fight;
+        delve::DelveSettings settings;
+        if (!LoadDelve(party[0] + "," + party[1] + "," + party[2] + "," + party[3], fight, settings, smallGroups))
+        {
+            return 1;
+        }
+        const delve::UnitSpec plain = fight.party[position];
+        const auto play = [&](const char* name, double comparedWith)
+        {
+            const DelveSummary summary = RunManyDelves(count, fight, settings);
+            const delve::UnitReport& unit = summary.party[position];
+            std::printf("%-12s %-24s %6.2f %+6.2f %7.1f %7.1f %7.1f\n", subclass.c_str(), name, summary.averageWon,
+                comparedWith < 0.0 ? 0.0 : summary.averageWon - comparedWith, unit.damageDealt, unit.damageTaken, unit.healingDone);
+            std::fflush(stdout);
+            return summary.averageWon;
+        };
+        const double baseline = play("(none)", -1.0);
+        std::vector<std::pair<std::string, double>> alone;
+        for (const delve::MilestoneSpec& milestone : milestones)
+        {
+            if (milestone.improvesCards || (milestone.pool != subclass && milestone.pool != plain.classId))
+            {
+                continue;
+            }
+            // Everything it needs, back to the start of its line.
+            std::vector<const delve::MilestoneSpec*> line{&milestone};
+            double before = baseline;
+            while (!line.back()->needs.empty())
+            {
+                const auto needed = std::find_if(milestones.begin(), milestones.end(),
+                    [&line](const delve::MilestoneSpec& other) { return other.id == line.back()->needs; });
+                line.push_back(&*needed);
+            }
+            if (!only.empty() && ("," + only + ",").find("," + milestone.id + ",") == std::string::npos)
+            {
+                continue;
+            }
+            for (const auto& [id, won] : alone)
+            {
+                before = id == milestone.needs ? won : before;
+            }
+            const auto take = [&](std::size_t last)
+            {
+                fight.party[position] = plain;
+                bool applies = true;
+                for (std::size_t i = line.size(); i-- > last;)
+                {
+                    applies = delve::ApplyMilestone(fight.party[position], *line[i]) && applies;
+                }
+                return applies;
+            };
+            const bool isMeasured = std::any_of(alone.begin(), alone.end(), [&](const auto& entry) { return entry.first == milestone.needs; });
+            if (!milestone.needs.empty() && !isMeasured && take(1))
+            {
+                before = play(("(" + milestone.needs + ")").c_str(), baseline);
+            }
+            const bool applies = take(0);
+            if (!applies)
+            {
+                std::printf("%-12s %-24s nothing to change\n", subclass.c_str(), milestone.id.c_str());
+                continue;
+            }
+            alone.emplace_back(milestone.id, play(milestone.id.c_str(), before));
         }
     }
     return 0;
@@ -506,6 +618,12 @@ int main(int argc, char** argv)
     {
         return RunRoster(argc > 2 ? std::atoi(argv[2]) : 50);
     }
+    if (command == "milestones")
+    {
+        return RunMilestones(argc > 2 ? std::atoi(argv[2]) : 30, argc > 3 ? argv[3]
+            : "berserker,defender,skulker,commander,specialist,sniper,esper,elementalist,illusionist,doctor,tinkerer,biochemist,crusader,apostle,paladin",
+            argc > 4 ? argv[4] : "", argc > 5 && std::string(argv[5]) == "small");
+    }
     if (command == "fights")
     {
         return RunManyFights(argc > 2 ? std::atoi(argv[2]) : 200, argc > 3 ? argv[3] : "",
@@ -522,6 +640,9 @@ int main(int argc, char** argv)
                 "  delves [count] [party]\n"
                 "                  how many fights in a row a party wins as enemies get stronger\n"
                 "  roster [count]  the same for every subclass, each in the slot it is meant for\n"
+                "  milestones [count] [subclasses] [milestones] [small]\n"
+                "                  what each milestone adds to how far the party gets, against\n"
+                "                  groups of five enemies or three stronger ones\n"
                 "  speed           how many shots per second the core can resolve\n");
     return command.empty() ? 0 : 1;
 }

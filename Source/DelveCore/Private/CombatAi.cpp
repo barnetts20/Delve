@@ -103,7 +103,7 @@ double MeleeValue(const CombatState& state, const Unit& unit, const ActionSpec& 
     for (const int reachedId : MeleeTargets(state, attacker, action, target.id))
     {
         const Unit& reached = *FindUnit(state, reachedId);
-        const double damage = HitDamage(unit, action) * (IsBehind(reached, attacker.feet) ? action.behindScale : 1.0);
+        const double damage = HitDamage(unit, action) * (IsBehind(reached, unit, attacker.feet) ? action.behindScale : 1.0);
         const MeleeContact contact = CheckMeleeContact(state, attacker, reached.body);
         if (contact == MeleeContact::Blocked && reachedId == target.id)
         {
@@ -396,7 +396,8 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
             continue;
         }
         const ActionSpec& action = unit.spec.actions[index];
-        if (unit.actionPoints - reserved < action.cost)
+        // A free attack shouldn't waste the bonus for attacking from hiding.
+        if (unit.actionPoints - reserved < action.cost || (unit.hidden && action.cost == 0 && IsAttack(action.kind)))
         {
             continue;
         }
@@ -446,7 +447,21 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 }
                 break;
             case ActionKind::Shield:
-                if (!enemy && other.standing && !other.spec.isConstruct && (gap <= action.range || other.id == unit.id) &&
+                if (action.radius > 0.0)
+                {
+                    if (other.id == unit.id)
+                    {
+                        double value = 0.0;
+                        for (const Unit& ally : state.units)
+                        {
+                            const bool reached = ally.team == unit.team && ally.standing && !ally.spec.isConstruct && ally.shield < action.amount * 0.5 &&
+                                (ally.id == unit.id || GapBetween(unit.body, ally.body) <= action.radius);
+                            value += reached ? action.amount * 0.7 + action.alsoEmpowers * 0.7 : 0.0;
+                        }
+                        Consider(best, value / PriceOf(action), index, {unit.id, unit.body.feet});
+                    }
+                }
+                else if (!enemy && other.standing && !other.spec.isConstruct && (gap <= action.range || other.id == unit.id) &&
                     other.shield < action.amount * 0.5)
                 {
                     const double need = 1.0 - other.health / other.spec.health;
@@ -457,7 +472,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 if (enemy && other.standing && other.markedBy == kNoCreature && gap > 6.0 && unit.actionPoints > action.cost &&
                     other.health > other.spec.health * 0.4)
                 {
-                    Consider(best, 7.5 / PriceOf(action), index, {other.id, other.body.feet});
+                    Consider(best, (7.5 + 40.0 * (action.exposeScale - 1.0)) / PriceOf(action), index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::RaiseWall:
@@ -606,7 +621,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                     double total = 0.0;
                     for (const LingeringDamage& effect : other.lingering)
                     {
-                        total += effect.damage;
+                        total += effect.damage * (action.amount > 0.0 ? action.amount : 1.0);
                     }
                     Consider(best, ValueOfDamage(other, total, total) / PriceOf(action), index, {other.id, other.body.feet});
                 }

@@ -1,6 +1,6 @@
 #include "DelveCore/Units.h"
 
-#include "DelveCore/Json.h"
+#include "SpecReader.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -9,138 +9,7 @@
 
 namespace delve
 {
-namespace
-{
-// Reads fields from one JSON object and remembers the first problem.
-class ObjectReader
-{
-public:
-    ObjectReader(const JsonValue& inValue, std::string_view inSource, std::string& inError)
-        : value(inValue)
-        , source(inSource)
-        , error(inError)
-    {
-        if (value.type != JsonValue::Type::Object)
-        {
-            Fail(value.line, "expected an object");
-        }
-    }
-
-    bool Ok() const { return ok; }
-
-    bool Fail(int line, const std::string& problem)
-    {
-        if (ok)
-        {
-            error = ErrorAt(source, line, problem);
-            ok = false;
-        }
-        return false;
-    }
-
-    const JsonValue* Required(std::string_view name, JsonValue::Type type, const char* typeName)
-    {
-        const JsonValue* field = Optional(name, type, typeName);
-        if (field == nullptr)
-        {
-            Fail(value.line, "missing field \"" + std::string(name) + "\"");
-        }
-        return field;
-    }
-
-    const JsonValue* Optional(std::string_view name, JsonValue::Type type, const char* typeName)
-    {
-        used.push_back(name);
-        const JsonValue* field = value.Find(name);
-        if (field != nullptr && field->type != type)
-        {
-            Fail(field->line, "\"" + std::string(name) + "\" must be " + typeName);
-            return nullptr;
-        }
-        return field;
-    }
-
-    void Number(std::string_view name, double& out, double minimum, double maximum, bool required)
-    {
-        const JsonValue* field = required ? Required(name, JsonValue::Type::Number, "a number")
-                                          : Optional(name, JsonValue::Type::Number, "a number");
-        if (field == nullptr)
-        {
-            return;
-        }
-        if (field->number < minimum || field->number > maximum)
-        {
-            Fail(field->line, "\"" + std::string(name) + "\" is out of range");
-            return;
-        }
-        out = field->number;
-    }
-
-    void Whole(std::string_view name, int& out, int minimum, int maximum, bool required)
-    {
-        double number = out;
-        Number(name, number, minimum, maximum, required);
-        if (number != static_cast<double>(static_cast<int>(number)))
-        {
-            Fail(value.Find(name)->line, "\"" + std::string(name) + "\" must be a whole number");
-            return;
-        }
-        out = static_cast<int>(number);
-    }
-
-    void Flag(std::string_view name, bool& out)
-    {
-        const JsonValue* field = Optional(name, JsonValue::Type::Boolean, "true or false");
-        out = field != nullptr ? field->boolean : out;
-    }
-
-    void Text(std::string_view name, std::string& out)
-    {
-        const JsonValue* field = Required(name, JsonValue::Type::String, "text");
-        out = field != nullptr ? field->text : out;
-    }
-
-    template <typename Kind>
-    void Choice(std::string_view name, Kind& out, std::initializer_list<std::pair<std::string_view, Kind>> choices)
-    {
-        const JsonValue* field = Required(name, JsonValue::Type::String, "text");
-        if (field == nullptr)
-        {
-            return;
-        }
-        for (const auto& choice : choices)
-        {
-            if (choice.first == field->text)
-            {
-                out = choice.second;
-                return;
-            }
-        }
-        Fail(field->line, "unknown " + std::string(name) + " \"" + field->text + "\"");
-    }
-
-    // Call last: anything in the file that nobody asked for is probably a typo.
-    bool Finish()
-    {
-        for (std::size_t i = 0; ok && i < value.keys.size(); ++i)
-        {
-            if (std::find(used.begin(), used.end(), value.keys[i]) == used.end())
-            {
-                Fail(value.items[i].line, "unknown field \"" + value.keys[i] + "\"");
-            }
-        }
-        return ok;
-    }
-
-private:
-    const JsonValue& value;
-    std::string_view source;
-    std::string& error;
-    std::vector<std::string_view> used;
-    bool ok = true;
-};
-
-bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out, std::string& error, bool isNamed = true)
+bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out, std::string& error, bool isNamed)
 {
     ObjectReader reader(value, source, error);
     if (!reader.Ok())
@@ -167,6 +36,10 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     const bool sized = isOneOf({ActionKind::Hazard, ActionKind::RaiseWall, ActionKind::Challenge, ActionKind::Blast,
         ActionKind::Suppress, ActionKind::Sanctuary});
     const bool isRanged = !isOneOf({ActionKind::Challenge, ActionKind::Rush, ActionKind::Sanctuary});
+    if (value.Find("tag") != nullptr)
+    {
+        reader.Text("tag", out.tag);
+    }
     reader.Whole("cost", out.cost, 0, 3, true);
     reader.Flag("oncePerTurn", out.oncePerTurn);
     reader.Flag("followsAttack", out.followsAttack);
@@ -193,6 +66,15 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     reader.Number("streakShare", out.streakShare, 0.0, 10.0, false);
     reader.Number("aimPenalty", out.aimPenalty, 1.0, 10.0, out.kind == ActionKind::Suppress);
     reader.Number("moveScale", out.moveScale, 0.0, 1.0, false);
+    reader.Number("exposeScale", out.exposeScale, 1.0, 10.0, false);
+    reader.Number("splashShare", out.splashShare, 0.0, 10.0, false);
+    reader.Number("splashRadius", out.splashRadius, 0.0, 20.0, out.splashShare > 0.0);
+    reader.Number("weakenShare", out.weakenShare, 0.0, 1.0, false);
+    reader.Whole("dazes", out.dazes, 0, 5, false);
+    reader.Whole("pierces", out.pierces, 0, 20, false);
+    reader.Number("healAllyShare", out.healAllyShare, 0.0, 10.0, false);
+    reader.Number("healSelfShare", out.healSelfShare, 0.0, 10.0, false);
+    reader.Number("alsoEmpowers", out.alsoEmpowers, 0.0, 1000.0, false);
     reader.Flag("needsCover", out.needsCover);
     reader.Flag("drawsFire", out.drawsFire);
     reader.Whole("cooldown", out.cooldown, 1, 20, false);
@@ -203,6 +85,8 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     return reader.Finish();
 }
 
+namespace
+{
 void ReadNames(ObjectReader& reader, std::string_view name, std::vector<std::string>& out)
 {
     if (const JsonValue* list = reader.Optional(name, JsonValue::Type::Array, "a list"))
@@ -425,8 +309,13 @@ bool Equip(UnitSpec& unit, const ItemSpec& item)
     if (item.hasAction)
     {
         unit.actions.push_back(item.action);
+        unit.actions.back().tag = slot;
     }
-    unit.actions.insert(unit.actions.end(), item.extraActions.begin(), item.extraActions.end());
+    for (const ActionSpec& extra : item.extraActions)
+    {
+        unit.actions.push_back(extra);
+        unit.actions.back().tag = slot;
+    }
     if (item.reaction)
     {
         unit.reactions.push_back(*item.reaction);

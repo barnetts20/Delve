@@ -39,6 +39,23 @@ struct Unit
     bool standing = true;
     bool reactionReady = true;
     bool hasAttacked = false; // this turn
+    int extraReactions = 0;   // left this round
+    int kills = 0;            // this fight
+    bool killedNow = false;   // during the current attack
+    bool pointReturned = false; // this turn
+    bool overchanneled = false; // this turn
+    bool struckBack = false;    // this round
+    bool interposed = false;    // this round
+    bool survived = false;      // this fight, like the next two
+    bool caughtBreath = false;
+    bool shieldReturned = false;
+    int challengeRounds = 0;
+    double weakened = 0.0; // share of its damage lost
+    int weakenedBy = kNoCreature;
+    int dazed = 0;          // action points to lose next turn
+    bool wasDazed = false;  // so it can't be dazed again right away
+    double exposedScale = 1.0; // damage taken, from whoever marked or suppressed it
+    int exposedBy = kNoCreature;
     int streakTarget = kNoCreature;
     int streak = 0; // hits in a row on that target this turn
     int markedBy = kNoCreature;
@@ -141,6 +158,9 @@ DELVECORE_API void EndCombat(CombatState& state, CombatEvents& events);
 
 DELVECORE_API bool IsAttack(ActionKind kind);
 
+// The total value of one kind of passive, or 0 without it.
+DELVECORE_API double PassiveValue(const Unit& unit, PassiveKind kind);
+
 // Standing, and not hidden from that team.
 DELVECORE_API bool IsTargetable(const Unit& target, int byTeam);
 
@@ -150,7 +170,7 @@ DELVECORE_API double HitDamage(const Unit& attacker, const ActionSpec& action);
 // The melee attack this unit would make if an enemy left its reach now, or null if it can't.
 DELVECORE_API const ActionSpec* OpportunityAttack(const Unit& unit);
 
-DELVECORE_API bool IsBehind(const Unit& target, const Vec3& attackerFeet);
+DELVECORE_API bool IsBehind(const Unit& target, const Unit& attacker, const Vec3& attackerFeet);
 
 // Everyone a melee action would reach when swung at a target, allies included.
 DELVECORE_API std::vector<int> MeleeTargets(const CombatState& state, const Creature& attacker, const ActionSpec& action, int targetId);

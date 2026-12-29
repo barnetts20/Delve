@@ -182,7 +182,7 @@ DelveReport RunAutoDelve(const std::vector<UnitSpec>& party, const DelveSettings
         const std::size_t pick = std::min(settings.enemyGroups.size() - 1,
             static_cast<std::size_t>(floors.NextUnit() * static_cast<double>(settings.enemyGroups.size())));
         std::vector<UnitSpec> enemies = settings.enemyGroups[pick];
-        const double strength = 1.0 + settings.growthPerFight * report.fightsWon;
+        const double strength = settings.startStrength * (1.0 + settings.growthPerFight * report.fightsWon);
         for (UnitSpec& enemy : enemies)
         {
             enemy.health *= strength;

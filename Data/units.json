@@ -98,7 +98,7 @@
       "id": "esper", "class": "sorcerer", "health": 34, "moveMeters": 8, "perception": 10, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
       "equipment": ["staff"],
       "actions": [
-        { "id": "mindSpike", "kind": "mind", "cost": 1, "range": 20, "damage": 9 },
+        { "id": "mindSpike", "kind": "mind", "cost": 1, "tag": "cantrip", "range": 20, "damage": 9 },
         { "id": "shove", "kind": "shove", "cost": 1, "oncePerTurn": true, "range": 12, "damage": 7, "push": 4 },
         { "id": "helpUp", "kind": "helpUp", "cost": 2, "range": 0.8, "amount": 0.25 }
       ]
@@ -107,7 +107,7 @@
       "id": "elementalist", "class": "sorcerer", "health": 34, "moveMeters": 8, "perception": 10, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
       "equipment": ["staff"],
       "actions": [
-        { "id": "fireBolt", "kind": "projectile", "cost": 1, "range": 25, "damage": 9, "coneScale": 0.8, "lingerShare": 0.45, "lingerTurns": 2 },
+        { "id": "fireBolt", "kind": "projectile", "cost": 1, "tag": "cantrip", "range": 25, "damage": 9, "coneScale": 0.8, "lingerShare": 0.45, "lingerTurns": 2 },
         { "id": "residue", "kind": "hazard", "cost": 1, "oncePerTurn": true, "range": 12, "damage": 6, "radius": 1.5, "rounds": 2 },
         { "id": "helpUp", "kind": "helpUp", "cost": 2, "range": 0.8, "amount": 0.25 }
       ]
@@ -116,7 +116,7 @@
       "id": "illusionist", "class": "sorcerer", "health": 34, "moveMeters": 8, "perception": 10, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
       "equipment": ["staff"],
       "actions": [
-        { "id": "dread", "kind": "mind", "cost": 1, "range": 20, "damage": 6, "aimPenalty": 1.6, "moveScale": 0.6 },
+        { "id": "dread", "kind": "mind", "cost": 1, "tag": "cantrip", "range": 20, "damage": 6, "aimPenalty": 1.6, "moveScale": 0.6 },
         { "id": "decoy", "kind": "summon", "cost": 1, "oncePerTurn": true, "range": 8, "summons": "hardLightDouble" },
         { "id": "helpUp", "kind": "helpUp", "cost": 2, "range": 0.8, "amount": 0.25 }
       ]

@@ -56,6 +56,7 @@ struct UnitSpec;
 struct ActionSpec
 {
     std::string id;
+    std::string tag; // what milestones look for: the slot it comes from, or "cantrip"
     ActionKind kind = ActionKind::Projectile;
     int cost = 1;
     bool oncePerTurn = false;
@@ -81,10 +82,63 @@ struct ActionSpec
     double streakShare = 0.0;   // extra damage for each earlier hit on the same target this turn
     double aimPenalty = 1.0;   // widens the target's aim cone until the user's next turn
     double moveScale = 1.0;    // shrinks the target's movement for as long
+    double exposeScale = 1.0;  // for Mark and Suppress: the target takes this much more damage from the user's side
+    double splashShare = 0.0;  // of a hit's damage, to the target's allies close by
+    double splashRadius = 0.0;
+    double weakenShare = 0.0;  // each hit takes this much off the target's damage until the user's next turn, up to 45%
+    int dazes = 0;             // action points a hurt target loses on its next turn, but never two turns running
+    int pierces = 0;           // how many bodies a shot can go through
+    double healAllyShare = 0.0; // of the damage done, to the most wounded ally close by
+    double healSelfShare = 0.0;
+    double alsoEmpowers = 0.0; // for Heal and Shield: extra damage on the ally's next attack
     bool needsCover = false;   // for Hide
     bool drawsFire = false;    // for Suppress: also challenges everyone it hits
     std::string summons;
     std::shared_ptr<const UnitSpec> summonSpec; // filled in when the units are loaded
+};
+
+// Lasting effects that trigger on their own, mostly from milestones. What the value means is noted for each.
+enum class PassiveKind
+{
+    KillStack,        // more damage per kill this fight, up to 4 kills
+    KillPoint,        // a kill gives back this many action points, once per turn
+    KillRefresh,      // a kill makes every ability ready again
+    KillHeal,         // a kill restores this share of maximum health
+    KillChain,        // a kill hurts the nearest enemy for this share of the victim's maximum health
+    Pain,             // more damage for each tenth of health missing
+    SurviveOnce,      // survives one killing blow per fight, with this share of health
+    SecondWind,       // once per fight, falling below 30% health restores this share
+    Riposte,          // strikes back at an attacker within reach, once per round
+    ExtraReaction,    // this many more reactions per round
+    AmbushBleed,      // melee hits from hiding or from behind bleed for this share of the damage
+    BleedBonus,       // more damage from behind to targets with lingering damage
+    StayHidden,       // a kill from hiding doesn't reveal
+    Execute,          // attacks from hiding kill anyone at or below this share of health
+    StopMovement,     // opportunity attacks end the target's movement
+    Interpose,        // takes a hit for an ally within 3 m, once per round
+    WeakenChallenged, // enemies it has challenged do this much less damage
+    LongChallenge,    // challenges last this many more rounds
+    ShieldReturns,    // once per fight, a broken shield comes back with this share of its health
+    Overwatch,        // attacks an enemy that ends a move in view, as a reaction
+    LingerSpread,     // when a target dies, its lingering damage moves to every enemy within 4 m
+    LingerVulnerable, // targets with its lingering damage take this much more from every hit
+    Reflect,          // sends back this share of what its own reaction absorbed
+    StartShield,      // starts fights with a shield worth this share of health
+    ShieldRegen,      // regains this share of health as shield each turn, up to the starting shield
+    StartShieldAllies,
+    StartPoint,       // more action points on the first turn
+    Overheal,         // healing past full becomes shield, up to this share of health
+    DeathBlast,       // its constructs explode when destroyed, for this share of their maximum health
+    Domino,           // pushing someone into another creature hurts both
+    FlankWide,        // strikes from the side count as strikes from behind
+    KnockDown,        // melee hits that take this share of a target's health daze it for 1 action point
+    Overchannel       // the first cantrip each turn does this much more, and costs 2% of maximum health
+};
+
+struct PassiveSpec
+{
+    PassiveKind kind = PassiveKind::KillStack;
+    double value = 0.0;
 };
 
 // Something to equip: a weapon, armor, a shield or a gadget. It can give an action, protection or both.
@@ -132,6 +186,7 @@ struct UnitSpec
     bool isConstruct = false; // can't be healed, and doesn't keep a fight going
     std::vector<ReactionSpec> reactions; // from class and gear; only one can be used each round
     std::vector<ActionSpec> actions;
+    std::vector<PassiveSpec> passives;
 };
 
 inline constexpr const char* kMainHand = "mainHand";

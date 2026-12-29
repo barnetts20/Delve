@@ -292,6 +292,7 @@ std::vector<SelfTestResult> RunSelfTests()
         {"Accuracy loads from JSON and narrows the cone", AccuracyLoadsAndNarrowsTheCone},
     };
     AddCombatTests(entries);
+    AddMilestoneTests(entries);
 
     std::vector<SelfTestResult> results;
     for (const SelfTestEntry& entry : entries)

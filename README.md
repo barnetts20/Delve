@@ -41,4 +41,5 @@ The program is `Runner/build/delve`, or `Runner\build\Release\delve.exe` with Vi
 | `delve fights [count] [party] [enemies]` | Plays many automated fights and prints averages. Each side is a list such as `defender,specialist,elementalist,doctor` |
 | `delve delves [count] [party]` | How many fights in a row a party wins while enemies get stronger. Wounds carry over, with a full restoration every 6 fights |
 | `delve roster [count]` | The same for every subclass, each in the slot it is meant for |
+| `delve milestones [count] [subclasses] [milestones] [small]` | What each milestone in `Data/milestones.json` adds to how far the party gets. `small` uses three stronger enemies instead of five |
 | `delve speed` | Shots resolved per second |
