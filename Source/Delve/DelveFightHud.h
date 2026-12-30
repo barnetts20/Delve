@@ -1,11 +1,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Fonts/SlateFontInfo.h"
 #include "GameFramework/HUD.h"
 
 #include "DelveFightHud.generated.h"
 
 class ADelveFight;
+class UFont;
 struct FDelveShownUnit;
 
 /** Draws the interface of a playable fight. Everything it shows comes from the fight; it decides nothing. */
@@ -15,6 +17,8 @@ class DELVE_API ADelveFightHud : public AHUD
 	GENERATED_BODY()
 
 public:
+	ADelveFightHud();
+
 	virtual void DrawHUD() override;
 
 	void SetFight(ADelveFight* InFight) { Fight = InFight; }
@@ -39,6 +43,7 @@ private:
 	void Panel(const FBox2D& Area, const FLinearColor& Color);
 	void Bar(const FBox2D& Area, double Share, const FLinearColor& Color);
 	double Pips(const FVector2D& At, int32 Filled, int32 Total, const FLinearColor& Color);
+	FSlateFontInfo FontOf(float Size) const;
 	FVector2D Measure(const FString& Text, float Size) const;
 	void Write(const FString& Text, const FVector2D& At, float Size, const FLinearColor& Color, bool bCenter = false);
 	TArray<FString> Wrap(const FString& Text, float Size, float Width) const;
@@ -54,6 +59,9 @@ private:
 	void DrawLog();
 	void DrawHelp();
 	void DrawResult();
+
+	UPROPERTY()
+	TObjectPtr<UFont> TextFont;
 
 	TWeakObjectPtr<ADelveFight> Fight;
 	TArray<FButton> Buttons;

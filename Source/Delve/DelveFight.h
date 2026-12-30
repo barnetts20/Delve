@@ -115,6 +115,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "0.25", ClampMax = "4"))
 	float PlaybackSpeed = 1.0f;
 
+	/** Makes the picture brighter or darker. Each step of 1 doubles or halves the light. */
+	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "-6", ClampMax = "6"))
+	float Brightness = 0.0f;
+
 	// For the interface.
 	EDelveFightPhase GetPhase() const { return Phase; }
 	const FString& GetProblem() const { return Problem; }

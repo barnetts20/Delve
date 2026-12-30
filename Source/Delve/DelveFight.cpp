@@ -88,6 +88,12 @@ ADelveFight::ADelveFight()
 	Camera->SetFieldOfView(static_cast<float>(CameraFieldOfView));
 	Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
 	Camera->PostProcessSettings.MotionBlurAmount = 0.0f;
+	// Fixed exposure. The automatic kind brightens the room until the colors wash out when there is nothing around it.
+	Camera->PostProcessSettings.bOverride_AutoExposureMethod = true;
+	Camera->PostProcessSettings.AutoExposureMethod = AEM_Manual;
+	Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+	Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
+	Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -105,6 +111,7 @@ ADelveFight::ADelveFight()
 void ADelveFight::BeginPlay()
 {
 	Super::BeginPlay();
+	Camera->PostProcessSettings.AutoExposureBias = Brightness;
 	AddLightIfDark();
 	NewFight();
 }

@@ -1,6 +1,7 @@
 #include "DelvePlayback.h"
 
 #include "DelveCore/PlayerTurn.h"
+#include "DelveColors.h"
 #include "DelveData.h"
 
 using delve::CombatEvent;
@@ -16,10 +17,10 @@ namespace
 	constexpr double LungeDistance = 0.45;
 	constexpr int32 LogLines = 12;
 
-	const FLinearColor DamageColor(1.0f, 0.35f, 0.25f);
-	const FLinearColor HealColor(0.4f, 1.0f, 0.45f);
-	const FLinearColor ShieldColor(0.45f, 0.75f, 1.0f);
-	const FLinearColor StatusColor(1.0f, 0.85f, 0.4f);
+	const FLinearColor DamageColor = DelveColors::Screen(1.0f, 0.45f, 0.38f);
+	const FLinearColor HealColor = DelveColors::Screen(0.45f, 0.95f, 0.50f);
+	const FLinearColor ShieldColor = DelveColors::Screen(0.50f, 0.78f, 1.0f);
+	const FLinearColor StatusColor = DelveColors::Screen(1.0f, 0.85f, 0.45f);
 
 	FString Rounded(double Value)
 	{

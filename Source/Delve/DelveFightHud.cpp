@@ -2,13 +2,15 @@
 
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
+#include "Engine/Font.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "Rendering/SlateRenderer.h"
-#include "Styling/CoreStyle.h"
+#include "UObject/ConstructorHelpers.h"
 
 #include "DelveCore/PlayerTurn.h"
+#include "DelveColors.h"
 #include "DelveData.h"
 #include "DelveFight.h"
 
@@ -17,15 +19,15 @@ namespace
 	const FLinearColor PanelColor(0.015f, 0.018f, 0.025f, 0.82f);
 	const FLinearColor ButtonColor(0.05f, 0.065f, 0.09f, 0.95f);
 	const FLinearColor HotColor(0.09f, 0.13f, 0.19f, 0.98f);
-	const FLinearColor ChosenColor(0.45f, 0.30f, 0.05f, 0.98f);
-	const FLinearColor TextColor(0.90f, 0.92f, 0.95f);
-	const FLinearColor DimColor(0.45f, 0.48f, 0.53f);
-	const FLinearColor GoodColor(0.35f, 0.90f, 0.45f);
-	const FLinearColor BadColor(1.0f, 0.38f, 0.28f);
-	const FLinearColor WarnColor(1.0f, 0.75f, 0.25f);
-	const FLinearColor ShieldColor(0.40f, 0.70f, 1.0f);
-	const FLinearColor PartyColor(0.45f, 0.72f, 1.0f);
-	const FLinearColor EnemyColor(1.0f, 0.50f, 0.42f);
+	const FLinearColor ChosenColor(0.16f, 0.10f, 0.015f, 0.98f);
+	const FLinearColor TextColor = DelveColors::Screen(0.94f, 0.95f, 0.97f);
+	const FLinearColor DimColor = DelveColors::Screen(0.66f, 0.69f, 0.74f);
+	const FLinearColor GoodColor = DelveColors::Screen(0.35f, 0.80f, 0.42f);
+	const FLinearColor BadColor = DelveColors::Screen(0.93f, 0.33f, 0.27f);
+	const FLinearColor WarnColor = DelveColors::Screen(1.0f, 0.76f, 0.30f);
+	const FLinearColor ShieldColor = DelveColors::Screen(0.40f, 0.70f, 1.0f);
+	const FLinearColor PartyColor = DelveColors::Screen(0.55f, 0.78f, 1.0f);
+	const FLinearColor EnemyColor = DelveColors::Screen(1.0f, 0.58f, 0.50f);
 
 	FString Meters(double Value) { return FString::Printf(TEXT("%.1f m"), Value); }
 	FString Clock(double Seconds)
@@ -43,7 +45,19 @@ namespace
 	}
 }
 
+ADelveFightHud::ADelveFightHud()
+{
+	static ConstructorHelpers::FObjectFinder<UFont> Roboto(TEXT("/Engine/EngineFonts/Roboto"));
+	TextFont = Roboto.Object;
+}
+
 // Drawing tools
+
+FSlateFontInfo ADelveFightHud::FontOf(float Size) const
+{
+	// The canvas skips text without a font asset, so a plain Slate font style isn't enough here.
+	return FSlateFontInfo(TextFont, FMath::Max(6.0f, Size * Ui), TEXT("Regular"));
+}
 
 bool ADelveFightHud::ReadMouse(FVector2D& OutMouse) const
 {
@@ -87,20 +101,20 @@ double ADelveFightHud::Pips(const FVector2D& At, int32 Filled, int32 Total, cons
 	for (int32 Index = 0; Index < Total; ++Index)
 	{
 		const FVector2D Corner = At + FVector2D(Step * Index, 0.0);
-		Panel(FBox2D(Corner, Corner + FVector2D(Size, Size)), Index < Filled ? Color : FLinearColor(0.12f, 0.13f, 0.15f));
+		Panel(FBox2D(Corner, Corner + FVector2D(Size, Size)), Index < Filled ? Color : FLinearColor(0.04f, 0.045f, 0.055f));
 	}
 	return At.X + Step * Total;
 }
 
 FVector2D ADelveFightHud::Measure(const FString& Text, float Size) const
 {
-	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", FMath::Max(6.0f, Size * Ui));
+	const FSlateFontInfo Font = FontOf(Size);
 	return FVector2D(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font));
 }
 
 void ADelveFightHud::Write(const FString& Text, const FVector2D& At, float Size, const FLinearColor& Color, bool bCenter)
 {
-	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", FMath::Max(6.0f, Size * Ui));
+	const FSlateFontInfo Font = FontOf(Size);
 	const FVector2D Start = bCenter ? FVector2D(At.X - Measure(Text, Size).X * 0.5, At.Y) : At;
 	FCanvasTextItem Item(FVector2D(FMath::RoundToDouble(Start.X), FMath::RoundToDouble(Start.Y)), FText::FromString(Text), Font, Color);
 	Item.EnableShadow(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
@@ -143,7 +157,7 @@ void ADelveFightHud::Tooltip(const TArray<FString>& Lines, const FVector2D& At, 
 	Panel(FBox2D(Corner, Corner + Size), FLinearColor(0.01f, 0.012f, 0.018f, 0.94f));
 	for (int32 Index = 0; Index < Lines.Num(); ++Index)
 	{
-		Write(Lines[Index], Corner + FVector2D(Pad, Pad + LineHeight * Index), 11.0f, Index == 0 ? TextColor : FLinearColor(0.70f, 0.73f, 0.78f));
+		Write(Lines[Index], Corner + FVector2D(Pad, Pad + LineHeight * Index), 11.0f, Index == 0 ? TextColor : DimColor);
 	}
 }
 
