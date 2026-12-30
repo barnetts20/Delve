@@ -1,5 +1,7 @@
 #include "SelfTestContext.h"
 
+#include "DelveCore/CardBench.h"
+#include "DelveCore/CardGenerator.h"
 #include "DelveCore/Cards.h"
 #include "DelveCore/Combat.h"
 #include "DelveCore/DelveRun.h"
@@ -330,6 +332,120 @@ void CardDataIsChecked(TestContext& test)
     fails(R"("needs": [{ "gear": ["gun"] }], "usesWeapon")", R"("needs": [{ "class": ["fighter"] }], "usesWeapon")", "it has to need one");
     fails(R"("field": "push")", R"("field": "pull")", "nothing called \"pull\" to change");
 }
+
+// A small set of rules, so these tests don't depend on the real prices.
+const char* const kRulesJson = R"({
+  "bases": [
+    { "id": "shot", "nouns": ["shot"], "costs": [1, 2], "needs": [{ "gear": ["gun"] }], "usesWeapon": true, "kind": "projectile" },
+    { "id": "strike", "nouns": ["strike"], "costs": [1], "needs": [{ "gear": ["melee weapon"] }], "usesWeapon": true, "kind": "melee" },
+    { "id": "bolt", "nouns": ["bolt"], "costs": [1, 2], "needs": [{ "class": ["sorcerer"] }], "action": { "kind": "projectile", "cost": 1, "range": 20, "damage": 10 }, "coreField": "damage", "corePerPoint": 1 },
+    { "id": "guard", "nouns": ["guard"], "costs": [1], "action": { "kind": "shield", "cost": 1, "range": 6, "amount": 10 }, "coreField": "amount", "corePerPoint": 0.8, "mostPower": 40 }
+  ],
+  "modifiers": [
+    { "id": "stronger", "word": "mighty", "text": "{0+%} stronger", "group": "stronger", "suits": ["projectile", "melee", "blast", "shield"], "changes": [{ "field": "core", "scale": [1.05, 1.6] }], "core": [0.05, 0.6] },
+    { "id": "burning", "word": "burning", "text": "Burns for {1%}", "group": "element", "suits": ["projectile", "melee", "blast"], "changes": [{ "damageType": "heat" }, { "field": "lingerShare", "set": [0.2, 0.8] }, { "field": "lingerTurns", "set": [2, 2] }], "core": [0.1, 0.5], "perTarget": true },
+    { "id": "exploding", "word": "exploding", "text": "Explodes", "group": "shape", "suits": ["projectile"], "changes": [{ "becomes": "explosive" }, { "field": "radius", "set": [2, 3] }], "reach": [0.2, 0.6] },
+    { "id": "pushing", "word": "slamming", "text": "Pushes {0} m", "group": "push", "suits": ["projectile", "melee", "blast"], "changes": [{ "field": "push", "add": [2, 6] }], "flat": [1.5, 5], "stat": "strength" },
+    { "id": "stunning", "word": "stunning", "text": "Dazes", "group": "control", "suits": ["projectile", "melee", "blast"], "changes": [{ "field": "dazes", "add": [1, 1] }], "flat": [5, 5], "steps": 1, "perTarget": true },
+    { "id": "blinding", "word": "blinding", "text": "Blinds", "group": "control", "suits": ["projectile", "melee", "blast"], "changes": [{ "field": "aimPenalty", "scale": [1.4, 2.5] }], "flat": [1.5, 5], "perTarget": true },
+    { "id": "draining", "word": "draining", "text": "Heals for {0%}", "group": "drain", "suits": ["projectile", "melee", "blast"], "changes": [{ "field": "healSelfShare", "add": [0.1, 0.5] }], "core": [0.1, 0.5] },
+    { "id": "sorcerous", "word": "sorcerous", "text": "{0+%} more range", "group": "distance", "suits": ["projectile", "melee", "blast"], "needs": [{ "class": ["sorcerer"] }], "changes": [{ "field": "range", "scale": [1.2, 1.2] }], "flat": [2, 2], "steps": 1 }
+  ]
+})";
+
+CardRules LoadRules(TestContext& test, const Content& content)
+{
+    CardRules rules;
+    std::string error;
+    test.IsTrue(LoadCardRules(kRulesJson, "rules.json", content.units, rules, error), "rules load: " + error);
+    return rules;
+}
+
+void GeneratedCardsFollowTheRules(TestContext& test)
+{
+    const Content content = Load(test);
+    const CardRules rules = LoadRules(test, content);
+    RandomStream random(3, StreamId::Loot);
+    int mostParts = 0;
+    for (int i = 0; i < 3000; ++i)
+    {
+        CardOrder order;
+        order.power = 20.0 + i % 41;
+        CardReceipt receipt;
+        const CardSpec card = GenerateCard(rules, content.units, order, random, &receipt);
+        for (const std::string& problem : CheckCard(card, receipt, content.units))
+        {
+            test.IsTrue(false, card.id + " " + problem);
+            return;
+        }
+        mostParts = std::max(mostParts, static_cast<int>(card.parts.size()));
+    }
+    test.IsTrue(mostParts >= 6, "powerful cards have many parts");
+
+    RandomStream again(9, StreamId::Loot);
+    RandomStream same(9, StreamId::Loot);
+    test.IsTrue(WriteCard(GenerateCard(rules, content.units, {}, again)) == WriteCard(GenerateCard(rules, content.units, {}, same)),
+        "the same seed gives the same card");
+    test.IsTrue(AwakeModifiers(1) == 2 && AwakeModifiers(5) == 4 && AwakeModifiers(20) == 9, "the levels wake modifiers on schedule");
+    test.IsNear(AwakePower(10), 46.0, 1e-9, "and let the card use that much power");
+}
+
+void FoundCardsSuitTheParty(TestContext& test)
+{
+    const Content content = Load(test);
+    const CardRules rules = LoadRules(test, content);
+    DelveSettings settings;
+    settings.enemyGroups = {{*content.units.Find("dummy")}};
+    settings.foundCards = &rules;
+    settings.units = &content.units;
+    DelveRun run = StartRun({With(content, "defender", "brace")}, settings, {4.0, 10.0, 0.07, 0.25, 12.0}, 5);
+    run.fightsWon = 12;
+    const std::vector<CardOffer> offers = OfferCards(run, 3);
+    test.IsTrue(offers.size() == 3, "there are three cards to choose from");
+    for (const CardOffer& offer : offers)
+    {
+        test.IsTrue(WhyNotPlayable(*offer.card, run.party[offer.member]).empty(), "and each one can be played");
+    }
+    if (offers.empty())
+    {
+        return;
+    }
+    run.members[0].spentCards = {static_cast<int>(offers[0].slot)};
+    TakeCard(run, offers[0]);
+    test.IsTrue(run.party[0].deck->cards.size() == static_cast<std::size_t>(kDeckSize), "the deck keeps its size");
+    test.IsTrue(run.party[0].deck->cards[offers[0].slot] == offers[0].card, "with the new card in it");
+    const RunFight fight = NextFight(run);
+    test.IsTrue(fight.state.units[0].spec.spentCards.size() == 1, "in a slot that is still spent");
+    test.IsTrue(fight.state.units[0].spec.level == 7, "12 wins make level 7");
+}
+
+void TheBenchKnowsStrongFromWeak(TestContext& test)
+{
+    const Content content = Load(test);
+    UnitCatalog units = content.units;
+    // The bench borrows the usual party, so it needs units with those names.
+    for (const char* name : {"specialist", "elementalist", "doctor"})
+    {
+        UnitSpec extra = *content.units.Find("esper");
+        extra.id = name;
+        units.units.push_back(extra);
+    }
+    units.enemyGroups.push_back({"Dummies", {"dummy", "dummy"}});
+    CardBench bench(units, {4.0, 10.0, 0.07, 0.25, 12.0}, 6, 1);
+    const auto shot = [](double scale)
+    {
+        CardSpec card;
+        card.id = "test";
+        card.usesWeapon = true;
+        card.needs.push_back({Requirement::Kind::Gear, {"gun"}});
+        card.parts.push_back({"", 1, {}, {{CardChange::Kind::Number, "damage", scale, 0.0}}});
+        return card;
+    };
+    const double plain = bench.Measure(shot(1.0), "esper");
+    const double strong = bench.Measure(shot(3.0), "esper");
+    test.IsNear(plain, 10.0, 2.0, "a basic attack is worth about 10");
+    test.IsNear(strong / plain, 3.0, 0.5, "and three times the damage about three times that");
+}
 }
 
 void AddCardTests(std::vector<SelfTestEntry>& entries)
@@ -343,5 +459,8 @@ void AddCardTests(std::vector<SelfTestEntry>& entries)
     entries.push_back({"New card effects work", NewCardEffectsWork});
     entries.push_back({"Spent cards stay gone until restored", SpentCardsStayGoneUntilRestored});
     entries.push_back({"Card data is checked", CardDataIsChecked});
+    entries.push_back({"Generated cards follow the rules", GeneratedCardsFollowTheRules});
+    entries.push_back({"Found cards suit the party", FoundCardsSuitTheParty});
+    entries.push_back({"The bench knows strong from weak", TheBenchKnowsStrongFromWeak});
 }
 }
