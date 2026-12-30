@@ -398,9 +398,12 @@ void ADelveFight::FinishFight()
 {
 	const bool bWon = delve::WinningTeam(State) == delve::kPartyTeam;
 	SaveRoundTimes(bWon ? TEXT("won") : TEXT("lost"));
-	delve::CombatEvents Events;
-	delve::EndCombat(State, Events);
-	Playback.Play(Events);
+	if (bWon)
+	{
+		delve::CombatEvents Events;
+		delve::EndCombat(State, Events); // everyone gets back up
+		Playback.Play(Events);
+	}
 	SelectedAction = INDEX_NONE;
 	bPlayerActs = false;
 	Phase = EDelveFightPhase::Over;
