@@ -293,6 +293,7 @@ std::vector<SelfTestResult> RunSelfTests()
     };
     AddCombatTests(entries);
     AddMilestoneTests(entries);
+    AddPlayerTests(entries);
 
     std::vector<SelfTestResult> results;
     for (const SelfTestEntry& entry : entries)
