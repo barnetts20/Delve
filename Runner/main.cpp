@@ -120,13 +120,34 @@ bool LoadTestFight(TestFight& fight, const std::string& partyList = "", const st
         PickUnits(catalog, enemyList, catalog.testEnemies, fight.enemies);
 }
 
+bool LoadAllCards(const delve::UnitCatalog& units, delve::CardCatalog& out)
+{
+    std::string contents;
+    std::string error;
+    if (!ReadDataFile("cards.json", contents))
+    {
+        return false;
+    }
+    if (!delve::LoadCards(contents, "Data/cards.json", units, out, error))
+    {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return false;
+    }
+    return true;
+}
+
 // Plays one fight and prints every event, for reading along.
-int RunOneFight(std::uint64_t seed, const std::string& partyList, const std::string& enemyList)
+int RunOneFight(std::uint64_t seed, const std::string& partyList, const std::string& enemyList, bool withCards)
 {
     TestFight fight;
-    if (!LoadTestFight(fight, partyList, enemyList))
+    delve::CardCatalog cards;
+    if (!LoadTestFight(fight, partyList, enemyList) || (withCards && !LoadAllCards(fight.catalog, cards)))
     {
         return 1;
+    }
+    for (delve::UnitSpec& member : fight.party)
+    {
+        delve::GiveStarterDeck(member, cards);
     }
     delve::CombatEvents log;
     const delve::FightReport report =
@@ -140,6 +161,16 @@ int RunOneFight(std::uint64_t seed, const std::string& partyList, const std::str
         const bool isMember = id <= static_cast<int>(report.units.size());
         return (isMember ? report.units[static_cast<std::size_t>(id - 1)].unit : std::string("construct")) + "#" + std::to_string(id);
     };
+    // Cards are added as the fight goes on, so only the ones from the kit have a name by now.
+    const auto actionName = [&fight](const delve::CombatEvent& e)
+    {
+        const std::size_t partySize = fight.party.size();
+        const std::size_t unit = static_cast<std::size_t>(e.sourceId - 1);
+        const std::size_t action = static_cast<std::size_t>(e.amount);
+        const std::vector<delve::UnitSpec>& team = unit < partySize ? fight.party : fight.enemies;
+        const std::size_t place = unit < partySize ? unit : unit - partySize;
+        return place < team.size() && action < team[place].actions.size() ? team[place].actions[action].id : std::string("a card");
+    };
     for (const delve::CombatEvent& e : log)
     {
         const std::string source = name(e.sourceId);
@@ -149,6 +180,8 @@ int RunOneFight(std::uint64_t seed, const std::string& partyList, const std::str
         case delve::CombatEventType::RoundStarted: std::printf("\nRound %.0f\n", e.amount); break;
         case delve::CombatEventType::TurnStarted: std::printf(" %s\n", source.c_str()); break;
         case delve::CombatEventType::Moved: std::printf("   moves %.1f m to (%.1f, %.1f)\n", e.amount, e.to.x, e.to.y); break;
+        case delve::CombatEventType::ActionUsed: std::printf("   uses %s\n", actionName(e).c_str()); break;
+        case delve::CombatEventType::CardDrawn: std::printf("   draws a card\n"); break;
         case delve::CombatEventType::CreatureHit: std::printf("   hits %s\n", target.c_str()); break;
         case delve::CombatEventType::ObstacleHit: std::printf("   hits cover\n"); break;
         case delve::CombatEventType::ShotMissed: std::printf("   misses\n"); break;
@@ -366,22 +399,6 @@ bool LoadDelve(const std::string& partyList, TestFight& fight, delve::DelveSetti
         }
     }
     return !settings.enemyGroups.empty();
-}
-
-bool LoadAllCards(const delve::UnitCatalog& units, delve::CardCatalog& out)
-{
-    std::string contents;
-    std::string error;
-    if (!ReadDataFile("cards.json", contents))
-    {
-        return false;
-    }
-    if (!delve::LoadCards(contents, "Data/cards.json", units, out, error))
-    {
-        std::fprintf(stderr, "%s\n", error.c_str());
-        return false;
-    }
-    return true;
 }
 
 // How deep one party gets when fights keep coming.
@@ -730,7 +747,9 @@ int main(int argc, char** argv)
     }
     if (command == "fight")
     {
-        return RunOneFight(argc > 2 ? std::strtoull(argv[2], nullptr, 10) : 1, argc > 3 ? argv[3] : "", argc > 4 ? argv[4] : "");
+        const bool withCards = std::string(argv[argc - 1]) == "cards";
+        const int count = withCards ? argc - 1 : argc;
+        return RunOneFight(count > 2 ? std::strtoull(argv[2], nullptr, 10) : 1, count > 3 ? argv[3] : "", count > 4 ? argv[4] : "", withCards);
     }
     if (command == "delves")
     {
@@ -764,7 +783,7 @@ int main(int argc, char** argv)
     std::printf("Usage: delve <command>\n\n"
                 "  test            run the rules tests\n"
                 "  hit-report      hit chance by Perception, distance and cover, as CSV\n"
-                "  fight [seed] [party] [enemies]\n"
+                "  fight [seed] [party] [enemies] [cards]\n"
                 "                  play one automated fight and print what happens\n"
                 "  fights [count] [party] [enemies]\n"
                 "                  play many automated fights and print averages; each side is a\n"

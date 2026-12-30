@@ -16,27 +16,27 @@ The rules live in a core that runs with or without Unreal, so fights can be test
 1. Right-click `Delve.uproject` and choose **Generate Visual Studio project files**.
 2. Open `Delve.sln`, build **Development Editor** for Win64, and run.
 
-### Play a fight
+### Play a run
 
 1. Make a new **Basic** level and drag a **Delve Fight** actor into it, at 0, 0, 0.
-2. Press **Play**. The fight takes over the camera and the mouse.
+2. Press **Play**. It takes over the camera and the mouse. Win a fight and press N for the next one: wounds and spent cards carry over, and every sixth win restores both.
 
 | Input | What it does |
 | --- | --- |
 | Click the floor | Move. Hold and drag to choose where to look; otherwise the unit faces the nearest enemy |
-| 1-9, or click an action | Choose an action, then click a target. The numbers next to the mouse are the chances |
+| 1-9, or click an action or card | Choose it, then click a target. The numbers next to the mouse are the chances. Hover over a card to see what it needs and which of its parts are asleep |
 | Right click | Put the action away |
 | F and click | Turn on the spot, which costs movement |
 | Enter | End the turn |
 | P | Let the AI play the rest of this turn |
 | Space | Speed up playback while held |
 | WASD, Q and E, wheel | Pan, turn and zoom the camera |
-| Shift with N, G or R | Next seed, next enemy group, or restart. No Shift needed after a fight |
+| Shift with N, G or R | New run, other enemies, or the same run again. No Shift needed after a loss |
 | H | Hide or show the help |
 
-The party, enemy group, seed, playback speed, brightness and lighting are in the Details panel. `Data/units.json` is read again for every fight, so changed numbers count from the next restart.
+The party, enemy group, seed, playback speed, brightness and lighting are in the Details panel. `Data/units.json` and `Data/cards.json` are read again for every run, so changed numbers count from the next one.
 
-The time each round takes is added to `Saved/Delve/rounds.csv`, split into choosing and playback.
+The time each round takes is added to `Saved/Delve/run-rounds.csv`, split into choosing and playback.
 
 ### Try one shot
 
@@ -53,6 +53,8 @@ cmake -S Runner -B Runner/build
 cmake --build Runner/build --config Release
 ```
 
+Cards and starter decks are in `Data/cards.json`. A card can need gear (an item's id, proficiency or tag), a class or a subclass, or nothing. A stat can only be needed by one part of a card, so a low stat never makes the whole card useless.
+
 Items, classes, units and enemy groups are in `Data/units.json`. A unit gets its class's reaction, proficiencies and slots, then adds its own. Accuracy is in `Data/aim.json`. Change a number and run again; nothing needs rebuilding.
 
 The program is `Runner/build/delve`, or `Runner\build\Release\delve.exe` with Visual Studio.
@@ -61,9 +63,10 @@ The program is `Runner/build/delve`, or `Runner\build\Release\delve.exe` with Vi
 | --- | --- |
 | `delve test` | Runs the rules tests |
 | `delve hit-report` | Hit chance by Perception, distance and cover, as CSV |
-| `delve fight [seed] [party] [enemies]` | Plays one automated fight and prints what happens |
+| `delve fight [seed] [party] [enemies] [cards]` | Plays one automated fight and prints what happens. End with the word `cards` to give everyone their starter deck |
 | `delve fights [count] [party] [enemies]` | Plays many automated fights and prints averages. Each side is a list such as `defender,specialist,elementalist,doctor` |
-| `delve delves [count] [party]` | How many fights in a row a party wins while enemies get stronger. Wounds carry over, with a full restoration every 6 fights |
+| `delve cards [count] [cards]` | What each starter card adds to how far the party gets, in a deck of nothing else |
+| `delve delves [count] [party] [cards]` | How many fights in a row a party wins while enemies get stronger. Wounds carry over, with a full restoration every 6 fights |
 | `delve roster [count]` | The same for every subclass, each in the slot it is meant for |
 | `delve milestones [count] [subclasses] [milestones] [small]` | What each milestone in `Data/milestones.json` adds to how far the party gets. `small` uses three stronger enemies instead of five |
 | `delve types [count]` | Damage per round with each damage type against each enemy group |

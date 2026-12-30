@@ -983,6 +983,7 @@ bool IsPhysical(DamageType type)
 
 double DamageAfterDefenses(const Unit& target, const ActionSpec& action, double damage)
 {
+    damage *= target.exposedScale * (1.0 + target.analyzed);
     const bool isMind = action.kind == ActionKind::Mind;
     const bool isElectric = action.damageType == DamageType::Electric;
     // Damage that wears a shield down counts too, and twice where it wears it down twice as fast.

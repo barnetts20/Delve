@@ -514,7 +514,9 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 if (enemy && other.standing && other.markedBy == kNoCreature && gap > 6.0 && unit.actionPoints > action.cost &&
                     other.health > other.spec.health * 0.4)
                 {
-                    consider((7.5 + 40.0 * (action.exposeScale - 1.0)) / PriceOf(action), index, {other.id, other.body.feet});
+                    // Best on someone the party can actually shoot at.
+                    const double open = QuickExposure(state.world, unit.body.feet, unit.id, other.body);
+                    consider((7.5 + 40.0 * (action.exposeScale - 1.0)) * (0.5 + 0.5 * open) / PriceOf(action), index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::Analyze:

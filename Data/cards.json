@@ -1,7 +1,7 @@
 {
   "cards": [
     {"id": "brace", "action": {"kind": "shield", "cost": 1, "range": 0.1, "amount": 14}, "parts": [{"text": "Sturdier", "needs": [{"stat": "toughness", "minimum": 14}], "changes": [{"field": "amount", "add": 5}]}]},
-    {"id": "fieldDressing", "action": {"kind": "heal", "cost": 1, "range": 2, "amount": 11}, "parts": [{"text": "Better care", "needs": [{"stat": "intellect", "minimum": 14}], "changes": [{"field": "amount", "add": 4}]}]},
+    {"id": "fieldDressing", "action": {"kind": "heal", "cost": 1, "range": 2, "amount": 9}, "parts": [{"text": "Better care", "needs": [{"stat": "intellect", "minimum": 14}], "changes": [{"field": "amount", "add": 4}]}]},
     {"id": "burstFire", "needs": [{"gear": ["gun"]}], "usesWeapon": true, "cost": 1, "parts": [{"text": "Twice as many shots", "changes": [{"field": "count", "scale": 2}, {"field": "damage", "scale": 1.2}]}]},
     {"id": "spreadShot", "needs": [{"gear": ["gun"]}], "usesWeapon": true, "cost": 1, "parts": [{"text": "A wide fan of shots", "changes": [{"field": "count", "scale": 3}, {"field": "coneScale", "scale": 2.5}]}]},
     {"id": "calledShot", "needs": [{"gear": ["gun"]}], "usesWeapon": true, "cost": 1, "parts": [{"text": "One careful shot", "changes": [{"becomes": "oneShot"}, {"field": "damage", "scale": 2.3}, {"field": "coneScale", "scale": 0.4}]}, {"text": "Finds the gaps in armor", "needs": [{"stat": "perception", "minimum": 13}], "changes": [{"field": "ignoresArmor", "add": 1}]}, {"text": "Goes through two bodies", "needs": [{"stat": "perception", "minimum": 18}], "changes": [{"field": "pierces", "add": 2}]}]},
@@ -10,7 +10,7 @@
     {"id": "buckshot", "needs": [{"gear": ["shotgun"]}], "usesWeapon": true, "cost": 1, "parts": [{"text": "A heavier load", "changes": [{"field": "damage", "scale": 2.2}, {"field": "push", "add": 4}]}]},
     {"id": "rifleGrenade", "needs": [{"gear": ["rifle", "machine gun"]}], "usesWeapon": true, "cost": 1, "parts": [{"text": "A grenade from under the barrel", "changes": [{"becomes": "explosive"}, {"damageType": "pierce"}, {"field": "damage", "scale": 1.15}, {"field": "range", "scale": 0.5}, {"field": "radius", "scale": 0, "add": 2.5}]}]},
     {"id": "sweepingStrike", "needs": [{"gear": ["melee weapon"]}], "usesWeapon": true, "cost": 1, "parts": [{"text": "Hits everyone in reach, friends too", "changes": [{"field": "damage", "scale": 1.8}, {"field": "arcDegrees", "scale": 0, "add": 360}, {"field": "range", "scale": 1, "add": 0.3}]}]},
-    {"id": "chargingStrike", "needs": [{"gear": ["melee weapon"]}], "usesWeapon": true, "cost": 1, "parts": [{"text": "Runs to the target first", "changes": [{"field": "damage", "scale": 2.3}, {"field": "charge", "add": 8}, {"field": "push", "add": 1}]}]},
+    {"id": "chargingStrike", "needs": [{"gear": ["melee weapon"]}], "usesWeapon": true, "cost": 1, "parts": [{"text": "Runs to the target first", "changes": [{"field": "damage", "scale": 2.3}, {"field": "charge", "add": 8}]}]},
     {"id": "crushingBlow", "needs": [{"gear": ["blunt", "heavy blunt"]}], "usesWeapon": true, "cost": 2, "parts": [{"text": "One enormous blow", "changes": [{"field": "damage", "scale": 3.4}, {"field": "push", "add": 2}]}, {"text": "Knocks the target down", "needs": [{"stat": "strength", "minimum": 14}], "changes": [{"field": "dazes", "add": 1}]}, {"text": "Shatters armor", "needs": [{"stat": "strength", "minimum": 18}], "changes": [{"field": "ignoresArmor", "add": 1}]}]},
     {"id": "hurl", "needs": [{"gear": ["thrown"]}], "usesWeapon": true, "cost": 1, "parts": [{"text": "Thrown hard enough to keep going", "changes": [{"field": "damage", "scale": 2.6}, {"field": "pierces", "add": 1}]}, {"text": "Flies further", "needs": [{"stat": "strength", "minimum": 14}], "changes": [{"field": "range", "scale": 1.5}]}]},
     {"id": "shieldBash", "needs": [{"gear": ["shield"]}], "action": {"kind": "melee", "cost": 1, "range": 1, "damage": 15, "damageType": "blunt", "push": 3}, "parts": [{"text": "Leaves the target reeling", "needs": [{"stat": "strength", "minimum": 12}], "changes": [{"field": "dazes", "add": 1}]}]},
@@ -23,14 +23,14 @@
     {"id": "wallOfFire", "needs": [{"class": ["sorcerer"]}], "action": {"kind": "hazard", "cost": 1, "damageType": "heat", "range": 15, "radius": 2.5, "damage": 11, "rounds": 3}},
     {"id": "overchargedStaff", "needs": [{"gear": ["staff"]}], "usesWeapon": true, "cost": 1, "parts": [{"text": "All of the staff's charge at once", "changes": [{"field": "damage", "scale": 2.5}, {"field": "pierces", "add": 1}]}]},
     {"id": "nerveGas", "needs": [{"class": ["scientist"]}], "action": {"kind": "blast", "cost": 1, "damageType": "poison", "range": 12, "radius": 2.5, "damage": 5, "lingerShare": 2, "lingerTurns": 3}},
-    {"id": "healingMist", "needs": [{"gear": ["medicine"]}], "action": {"kind": "heal", "cost": 1, "range": 5, "radius": 5, "amount": 6}, "parts": [{"text": "Thicker", "needs": [{"stat": "intellect", "minimum": 16}], "changes": [{"field": "amount", "add": 2}]}]},
-    {"id": "adrenaline", "needs": [{"gear": ["medicine"]}], "action": {"kind": "heal", "cost": 1, "range": 6, "amount": 10, "alsoEmpowers": 10}},
+    {"id": "healingMist", "needs": [{"gear": ["medicine"]}], "action": {"kind": "heal", "cost": 1, "range": 5, "radius": 5, "amount": 5}, "parts": [{"text": "Thicker", "needs": [{"stat": "intellect", "minimum": 16}], "changes": [{"field": "amount", "add": 2}]}]},
+    {"id": "adrenaline", "needs": [{"gear": ["medicine"]}], "action": {"kind": "heal", "cost": 1, "range": 6, "amount": 8, "alsoEmpowers": 10}},
     {"id": "defibrillator", "needs": [{"gear": ["medicine"]}], "action": {"kind": "helpUp", "cost": 1, "range": 3, "amount": 0.5}},
     {"id": "wideBarrier", "needs": [{"class": ["scientist"]}, {"gear": ["medicine"]}], "action": {"kind": "shield", "cost": 1, "range": 6, "radius": 6, "amount": 10}},
     {"id": "standYourGround", "needs": [{"subclass": ["defender"]}], "action": {"kind": "challenge", "cost": 1, "radius": 14, "amount": 15}},
-    {"id": "exposeWeakness", "needs": [{"subclass": ["specialist"]}], "action": {"kind": "mark", "cost": 1, "range": 40, "exposeScale": 1.5}},
+    {"id": "exposeWeakness", "needs": [{"subclass": ["specialist"]}], "action": {"kind": "mark", "cost": 0, "range": 40, "exposeScale": 1.5, "oncePerTurn": true}},
     {"id": "meteor", "needs": [{"subclass": ["elementalist"]}], "action": {"kind": "blast", "cost": 3, "damageType": "heat", "range": 25, "radius": 4, "damage": 23, "lingerShare": 0.3, "lingerTurns": 2, "coneScale": 0.8}},
-    {"id": "fieldSurgery", "needs": [{"subclass": ["doctor"]}], "action": {"kind": "heal", "cost": 2, "range": 1.5, "amount": 22}, "parts": [{"text": "Steadier hands", "needs": [{"stat": "intellect", "minimum": 15}], "changes": [{"field": "amount", "add": 6}]}]}
+    {"id": "fieldSurgery", "needs": [{"subclass": ["doctor"]}], "action": {"kind": "heal", "cost": 2, "range": 1.5, "amount": 17}, "parts": [{"text": "Steadier hands", "needs": [{"stat": "intellect", "minimum": 15}], "changes": [{"field": "amount", "add": 5}]}]}
   ],
   "decks": [
     {"unit": "defender", "cards": {"shieldBash": 4, "sweepingStrike": 4, "chargingStrike": 4, "crushingBlow": 3, "hurl": 3, "phalanx": 2, "standYourGround": 3, "brace": 2}},
