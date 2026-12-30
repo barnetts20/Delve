@@ -71,7 +71,8 @@ std::vector<ActionSpec> EveryAction()
 void PlayersAreToldTheTruth(TestContext& test)
 {
     UnitSpec hero = MakeUnit(10, EveryAction());
-    hero.moveMeters = 9.0;
+    hero.moveMeters = 14.0;
+    hero.actionPoints = 8;
     const UnitSpec enemy = MakeUnit(5, {MakeAction("claws", ActionKind::Melee, 0.8, 4.0), MakeAction("spit", ActionKind::Projectile, 20.0, 3.0)});
     int offered = 0;
     int refused = 0;
@@ -108,7 +109,13 @@ void PlayersAreToldTheTruth(TestContext& test)
                 }
                 const std::size_t action = pick(unit.spec.actions.size());
                 const Targeting targeting = TargetingOf(unit.spec.actions[action]);
-                const int targetId = targeting == Targeting::Self ? id : state.units[pick(state.units.size())].id;
+                int targetId = targeting == Targeting::Self ? id : state.units[pick(state.units.size())].id;
+                for (const Unit& other : state.units)
+                {
+                    // Anyone within touch is worth clicking on more often.
+                    const bool isClose = other.id != id && GapBetween(unit.body, other.body) < 0.8;
+                    targetId = targeting != Targeting::Self && isClose && clicks.NextUnit() < 0.5 ? other.id : targetId;
+                }
                 const ActionTarget target =
                     targeting == Targeting::Point ? ActionTarget{kNoCreature, unit.body.feet + (spot - unit.body.feet) * 0.4} : AimAt(state, id, action, targetId);
                 const std::string reason = WhyNotTarget(state, id, action, target);

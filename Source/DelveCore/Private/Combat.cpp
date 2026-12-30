@@ -1480,6 +1480,7 @@ bool UseAction(CombatState& state, int unitId, std::size_t actionIndex, const Ac
     const bool overchannels = WillOverchannel(*unit, action);
     const auto pay = [&]
     {
+        events.push_back({CombatEventType::ActionUsed, unitId, target.unitId, unit->body.feet, target.point, static_cast<double>(actionIndex)});
         unit->actionPoints -= action.cost;
         if (action.oncePerTurn)
         {

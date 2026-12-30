@@ -12,4 +12,10 @@ namespace DelveUnits
 	{
 		return FVector(Meters.x, Meters.y, Meters.z) * CentimetersPerMeter;
 	}
+
+	inline delve::Vec3 ToRules(const FVector& Centimeters)
+	{
+		const FVector Meters = Centimeters / CentimetersPerMeter;
+		return {Meters.X, Meters.Y, Meters.Z};
+	}
 }

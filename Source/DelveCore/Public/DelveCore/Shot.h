@@ -27,6 +27,7 @@ enum class CombatEventType
 
     RoundStarted,
     TurnStarted,
+    ActionUsed, // amount is the action's index; everything it causes comes after
     Moved,     // the path is in points, its length in amount
     Pushed,    // from and to; amount is damage from hitting something
     Reacted,   // targetId reduced a hit by amount
