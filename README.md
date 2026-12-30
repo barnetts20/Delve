@@ -16,6 +16,30 @@ The rules live in a core that runs with or without Unreal, so fights can be test
 1. Right-click `Delve.uproject` and choose **Generate Visual Studio project files**.
 2. Open `Delve.sln`, build **Development Editor** for Win64, and run.
 
+### Play a fight
+
+1. Make a new **Basic** level and drag a **Delve Fight** actor into it, at 0, 0, 0.
+2. Press **Play**. The fight takes over the camera and the mouse.
+
+| Input | What it does |
+| --- | --- |
+| Click the floor | Move. Hold and drag to choose where to look; otherwise the unit faces the nearest enemy |
+| 1-9, or click an action | Choose an action, then click a target. The numbers next to the mouse are the chances |
+| Right click | Put the action away |
+| F and click | Turn on the spot, which costs movement |
+| Enter | End the turn |
+| P | Let the AI play the rest of this turn |
+| Space | Speed up playback while held |
+| WASD, Q and E, wheel | Pan, turn and zoom the camera |
+| Shift with N, G or R | Next seed, next enemy group, or restart. No Shift needed after a fight |
+| H | Hide or show the help |
+
+The party, enemy group, seed and playback speed are in the Details panel. `Data/units.json` is read again for every fight, so changed numbers count from the next restart.
+
+The time each round takes is added to `Saved/Delve/rounds.csv`, split into choosing and playback.
+
+### Try one shot
+
 To try a shot, place a **Delve Shot Test** actor in a level, select it, and press **Fire** in the Details panel. Shots only animate while the viewport is set to Realtime.
 
 To run the rules tests, open **Tools > Session Frontend > Automation** and run `Delve.Rules`.
