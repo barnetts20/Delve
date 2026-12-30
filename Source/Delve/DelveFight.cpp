@@ -486,6 +486,7 @@ void ADelveFight::SpawnCamera()
 	Lens->SetFieldOfView(static_cast<float>(CameraFieldOfView));
 	Lens->SetConstraintAspectRatio(false);
 	// The field of view is measured across the screen, so a tall window shows more floor instead of cutting off the sides.
+	Lens->bOverrideAspectRatioAxisConstraint = true;
 	Lens->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
 	FPostProcessSettings& Picture = Lens->PostProcessSettings;
 	Picture.bOverride_MotionBlurAmount = true;
