@@ -1,10 +1,13 @@
 #include "DelveFight.h"
 
+#include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -17,6 +20,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Widgets/SViewport.h"
 
 #include "DelveCore/AutoFight.h"
 #include "DelveCore/CombatAi.h"
@@ -83,17 +87,6 @@ ADelveFight::ADelveFight()
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	RootComponent = SceneRoot;
-	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
-	Camera->SetupAttachment(SceneRoot);
-	Camera->SetFieldOfView(static_cast<float>(CameraFieldOfView));
-	Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
-	Camera->PostProcessSettings.MotionBlurAmount = 0.0f;
-	// Fixed exposure. The automatic kind brightens the room until the colors wash out when there is nothing around it.
-	Camera->PostProcessSettings.bOverride_AutoExposureMethod = true;
-	Camera->PostProcessSettings.AutoExposureMethod = AEM_Manual;
-	Camera->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-	Camera->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
-	Camera->PostProcessSettings.bOverride_AutoExposureBias = true;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -111,9 +104,10 @@ ADelveFight::ADelveFight()
 void ADelveFight::BeginPlay()
 {
 	Super::BeginPlay();
-	Camera->PostProcessSettings.AutoExposureBias = Brightness;
+	SpawnCamera();
 	AddLightIfDark();
 	NewFight();
+	UpdateCamera(0.0f);
 }
 
 void ADelveFight::EndPlay(const EEndPlayReason::Type Reason)
@@ -251,10 +245,10 @@ void ADelveFight::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
-	if (Player != nullptr && (!bTookOver || Player->GetPawn() != nullptr))
+	APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	if (Player != nullptr)
 	{
-		TakeOverPlayer(); // again if a pawn shows up late, as it can in a streamed level
+		HoldView(*Player);
 	}
 	ADelveFightHud* Hud = Player != nullptr ? Cast<ADelveFightHud>(Player->GetHUD()) : nullptr;
 	if (Hud != nullptr)
@@ -482,27 +476,83 @@ FLinearColor ADelveFight::ColorOf(int32 UnitId) const
 
 // Input
 
-void ADelveFight::TakeOverPlayer()
+void ADelveFight::SpawnCamera()
 {
-	APlayerController* Player = GetWorld()->GetFirstPlayerController();
-	if (APawn* Pawn = Player->GetPawn())
-	{
-		Player->UnPossess();
-		Pawn->SetActorHiddenInGame(true);
-		Pawn->SetActorEnableCollision(false);
-	}
-	Player->SetViewTarget(this);
-	if (bTookOver)
-	{
-		return;
-	}
-	Player->ClientSetHUD(ADelveFightHud::StaticClass());
-	Player->SetShowMouseCursor(true);
+	FActorSpawnParameters Parameters;
+	Parameters.Owner = this;
+	Parameters.ObjectFlags |= RF_Transient;
+	ViewCamera = GetWorld()->SpawnActor<ACameraActor>(Parameters);
+	UCameraComponent* Lens = ViewCamera->GetCameraComponent();
+	Lens->SetFieldOfView(static_cast<float>(CameraFieldOfView));
+	Lens->SetConstraintAspectRatio(false);
+	// The field of view is measured across the screen, so a tall window shows more floor instead of cutting off the sides.
+	Lens->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
+	FPostProcessSettings& Picture = Lens->PostProcessSettings;
+	Picture.bOverride_MotionBlurAmount = true;
+	Picture.MotionBlurAmount = 0.0f;
+	// Fixed exposure. The automatic kind brightens the room until the colors wash out when there is nothing around it.
+	Picture.bOverride_AutoExposureMethod = true;
+	Picture.AutoExposureMethod = AEM_Manual;
+	Picture.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+	Picture.AutoExposureApplyPhysicalCameraExposure = false;
+	Picture.bOverride_AutoExposureBias = true;
+	Picture.AutoExposureBias = Brightness;
+}
+
+void ADelveFight::TakeOverPlayer(APlayerController& Player)
+{
+	Player.ClientSetHUD(ADelveFightHud::StaticClass());
+	Player.SetShowMouseCursor(true);
 	FInputModeGameAndUI Mode;
 	Mode.SetHideCursorDuringCapture(false);
 	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	Player->SetInputMode(Mode);
+	if (const UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
+	{
+		Mode.SetWidgetToFocus(Viewport->GetGameViewportWidget()); // so the keys work before the first click
+	}
+	Player.SetInputMode(Mode);
 	bTookOver = true;
+}
+
+/** Runs every frame, because a pawn or the engine itself can claim the view after the fight has started. */
+void ADelveFight::HoldView(APlayerController& Player)
+{
+	constexpr int32 MostReports = 10;
+	Player.bAutoManageActiveCameraTarget = false;
+	if (APawn* Pawn = Player.GetPawn())
+	{
+		Player.UnPossess();
+		Pawn->SetActorHiddenInGame(true);
+		Pawn->SetActorEnableCollision(false);
+	}
+	if (!bTookOver)
+	{
+		TakeOverPlayer(Player);
+	}
+
+	const APlayerCameraManager* Manager = Player.PlayerCameraManager;
+	const AActor* Target = Player.GetViewTarget();
+	if (Target != ViewCamera)
+	{
+		if (ViewReports < MostReports)
+		{
+			++ViewReports;
+			UE_LOG(LogDelveFight, Log, TEXT("The view was on %s, now on the fight's camera (frame %llu)"), *GetNameSafe(Target), GFrameCounter);
+		}
+		Player.SetViewTarget(ViewCamera);
+	}
+	else if (Manager != nullptr && ViewReports < MostReports)
+	{
+		// The picture follows a frame behind, so only a real difference counts.
+		const double Distance = FVector::Dist(Manager->GetCameraLocation(), ViewCamera->GetActorLocation());
+		if (Distance > 500.0)
+		{
+			++ViewReports;
+			UE_LOG(LogDelveFight, Warning, TEXT("The picture is taken from %s, but the fight's camera is at %s (style %s, state %s, frame %llu)"),
+				*Manager->GetCameraLocation().ToCompactString(), *ViewCamera->GetActorLocation().ToCompactString(), *Manager->CameraStyle.ToString(),
+				*Player.GetStateName().ToString(), GFrameCounter);
+		}
+	}
 }
 
 void ADelveFight::SelectAction(int32 ActionIndex)
@@ -881,8 +931,8 @@ void ADelveFight::UpdateCamera(float DeltaSeconds)
 	}
 	const double Pitch = FMath::DegreesToRadians(CameraPitch);
 	const delve::Vec3 Offset = Along(CameraYaw) * (-CameraDistance * FMath::Cos(Pitch)) + delve::Vec3{0.0, 0.0, CameraDistance * FMath::Sin(Pitch)};
-	Camera->SetRelativeLocation(DelveUnits::ToUnreal(CameraFocus + Offset) + FVector(0.0, 0.0, FloorLift));
-	Camera->SetRelativeRotation(FRotator(-CameraPitch, CameraYaw, 0.0));
+	const FQuat Rotation = GetActorQuat() * FRotator(-CameraPitch, CameraYaw, 0.0).Quaternion();
+	ViewCamera->SetActorLocationAndRotation(ToWorld(CameraFocus + Offset), Rotation);
 }
 
 // Shapes

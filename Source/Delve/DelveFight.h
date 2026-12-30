@@ -12,8 +12,9 @@
 
 #include "DelveFight.generated.h"
 
+class ACameraActor;
 class ADelveFightHud;
-class UCameraComponent;
+class APlayerController;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USceneComponent;
@@ -142,7 +143,9 @@ private:
 	bool LoadData();
 	bool PickUnits(const TArray<FString>& Names, std::vector<delve::UnitSpec>& Out);
 	void Fail(const FString& Message);
-	void TakeOverPlayer();
+	void SpawnCamera();
+	void TakeOverPlayer(APlayerController& Player);
+	void HoldView(APlayerController& Player);
 
 	void ContinueFight();
 	void BeginPlayerTurn();
@@ -182,8 +185,9 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Delve")
 	TObjectPtr<USceneComponent> SceneRoot;
 
-	UPROPERTY(VisibleAnywhere, Category = "Delve")
-	TObjectPtr<UCameraComponent> Camera;
+	/** Spawned for the fight. The player looks through it the whole time. */
+	UPROPERTY(Transient)
+	TObjectPtr<ACameraActor> ViewCamera;
 
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> CubeMesh;
@@ -234,6 +238,7 @@ private:
 	TArray<FDelveRoundTime> RoundTimes;
 
 	bool bTookOver = false;
+	int32 ViewReports = 0;
 	delve::Vec3 CameraFocus;
 	TOptional<delve::Vec3> CameraGoal;
 	double CameraYaw = 0.0;
