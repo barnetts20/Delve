@@ -2,6 +2,8 @@
 
 #include "DelveCore/Api.h"
 
+#include <array>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -10,6 +12,25 @@
 
 namespace delve
 {
+enum class DamageType
+{
+    Plain, // physical, with nothing special about it
+    Slash, // bleeds, on living targets without real armor
+    Pierce, // ignores half of armor
+    Blunt, // extra damage to carried shields
+    // Armor counts half against the rest, and not at all against electric and psychic.
+    Heat,  // burns for two turns
+    Cold,  // each hit slows; four in a round freeze
+    Electric, // jumps to a second target; twice as strong against energy shields
+    Caustic,  // eats away armor
+    Poison,   // only matters over time: ignores every defense and halves healing
+    Psychic,
+    Holy, // shields an ally of the attacker
+    Count
+};
+
+using Resistances = std::array<double, static_cast<std::size_t>(DamageType::Count)>;
+
 enum class ActionKind
 {
     Projectile, // one or more shots through the aim cone
@@ -30,7 +51,8 @@ enum class ActionKind
     Suppress,   // enemies in an area aim and move worse
     Sanctuary,  // an area where the user's side takes less damage
     Catalyze,   // an enemy's lingering damage strikes once more, right away
-    Summon      // places a construct, such as a sentry or a decoy
+    Summon,     // places a construct, such as a sentry or a decoy
+    Analyze     // the party's next attack on one enemy does more damage
 };
 
 enum class ReactionKind
@@ -58,6 +80,8 @@ struct ActionSpec
     std::string id;
     std::string tag; // what milestones look for: the slot it comes from, or "cantrip"
     ActionKind kind = ActionKind::Projectile;
+    DamageType damageType = DamageType::Plain;
+    DamageType lingerType = DamageType::Plain; // Plain means the same as the hit
     int cost = 1;
     bool oncePerTurn = false;
     bool followsAttack = false; // only after another attack in the same turn, like an off-hand strike
@@ -100,9 +124,10 @@ struct ActionSpec
 // Lasting effects that trigger on their own, mostly from milestones. What the value means is noted for each.
 enum class PassiveKind
 {
+    // A kill counts for everyone who hurt the victim in the same round.
     KillStack,        // more damage per kill this fight, up to 4 kills
     KillPoint,        // a kill gives back this many action points, once per turn
-    KillRefresh,      // a kill makes every ability ready again
+    KillEmpower,      // a kill adds this share of a main weapon attack to the next attack
     KillHeal,         // a kill restores this share of maximum health
     KillChain,        // a kill hurts the nearest enemy for this share of the victim's maximum health
     Pain,             // more damage for each tenth of health missing
@@ -156,6 +181,7 @@ struct ItemSpec
     double armor = 0.0;
     double carriedShieldHealth = 0.0;
     double moveMeters = 0.0; // heavy gear takes some away
+    Resistances resist{};
 };
 
 // What every subclass of a base class shares.
@@ -182,6 +208,9 @@ struct UnitSpec
     int actionPoints = 3;
     double armor = 0.0;               // taken off every hit
     double carriedShieldHealth = 0.0; // 0 means no carried shield
+    double energyShield = 0.0;        // absorbs damage from every direction, and is back for the next fight
+    Resistances resist{};             // share of each type that is stopped; negative for a weakness
+    bool isLiving = true;             // others can't bleed or be poisoned
     bool canBeHelpedUp = false;
     bool isConstruct = false; // can't be healed, and doesn't keep a fight going
     std::vector<ReactionSpec> reactions; // from class and gear; only one can be used each round
@@ -192,6 +221,13 @@ struct UnitSpec
 inline constexpr const char* kMainHand = "mainHand";
 inline constexpr const char* kOffHand = "offHand";
 
+// Enemies that show up together.
+struct EnemyGroup
+{
+    std::string name;
+    std::vector<std::string> units;
+};
+
 struct UnitCatalog
 {
     std::vector<ItemSpec> items;
@@ -199,6 +235,7 @@ struct UnitCatalog
     std::vector<UnitSpec> units;
     std::vector<std::string> testParty;
     std::vector<std::string> testEnemies;
+    std::vector<EnemyGroup> enemyGroups;
 
     DELVECORE_API const UnitSpec* Find(std::string_view id) const;
     DELVECORE_API const ItemSpec* FindItem(std::string_view id) const;

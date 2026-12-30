@@ -45,6 +45,7 @@ enum class CombatEventType
     HazardPlaced,
     HazardEnded,
 
+    Analyzed, // amount is the extra share of damage
     Exploded, // amount is the radius
     Healed,   // targetId gained amount health
     Empowered,

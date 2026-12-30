@@ -71,6 +71,7 @@ struct TestFight
     delve::AimTuning aim;
     std::vector<delve::UnitSpec> party;
     std::vector<delve::UnitSpec> enemies;
+    delve::UnitCatalog catalog;
 };
 
 // Turns "a,b,c" into units. An empty list gives the fallback.
@@ -104,7 +105,7 @@ bool LoadTestFight(TestFight& fight, const std::string& partyList = "", const st
 {
     std::string contents;
     std::string error;
-    delve::UnitCatalog catalog;
+    delve::UnitCatalog& catalog = fight.catalog;
     if (!LoadTuning(fight.aim) || !ReadDataFile("units.json", contents))
     {
         return false;
@@ -172,6 +173,7 @@ int RunOneFight(std::uint64_t seed, const std::string& partyList, const std::str
         case delve::CombatEventType::CarriedShieldBroken: std::printf("     %s's shield breaks\n", target.c_str()); break;
         case delve::CombatEventType::WallRaised: std::printf("   raises a wall\n"); break;
         case delve::CombatEventType::HazardPlaced: std::printf("   burns the ground at (%.1f, %.1f)\n", e.to.x, e.to.y); break;
+        case delve::CombatEventType::Analyzed: std::printf("   analyzes %s\n", target.c_str()); break;
         case delve::CombatEventType::Exploded: std::printf("   explosion at (%.1f, %.1f)\n", e.to.x, e.to.y); break;
         case delve::CombatEventType::Healed: std::printf("   heals %s for %.0f\n", target.c_str(), e.amount); break;
         case delve::CombatEventType::Empowered: std::printf("   empowers %s by %.0f\n", target.c_str(), e.amount); break;
@@ -347,19 +349,19 @@ bool LoadDelve(const std::string& partyList, TestFight& fight, delve::DelveSetti
         return false;
     }
     settings.startStrength = smallGroups ? 1.35 : 1.0;
-    const std::vector<std::string> groups = smallGroups
-        ? std::vector<std::string>{"brute,gunner,gunner", "brute,brute,brute", "gunner,gunner,gunner"}
-        : std::vector<std::string>{"brute,brute,gunner,gunner,gunner", "brute,brute,brute,brute,brute", "gunner,gunner,gunner,gunner,gunner"};
-    for (const std::string& group : groups)
+    for (const delve::EnemyGroup& group : fight.catalog.enemyGroups)
     {
-        TestFight other;
-        if (!LoadTestFight(other, "", group))
+        std::vector<delve::UnitSpec>& enemies = settings.enemyGroups.emplace_back();
+        for (std::size_t i = 0; i < group.units.size(); ++i)
         {
-            return false;
+            // The first and the last two are a fair sample of a mixed group.
+            if (!smallGroups || i == 0 || i + 2 >= group.units.size())
+            {
+                enemies.push_back(*fight.catalog.Find(group.units[i]));
+            }
         }
-        settings.enemyGroups.push_back(other.enemies);
     }
-    return true;
+    return !settings.enemyGroups.empty();
 }
 
 // How deep one party gets when fights keep coming.
@@ -525,6 +527,61 @@ int RunMilestones(int count, const std::string& subclassList, const std::string&
     return 0;
 }
 
+const char* const kTypeNames[] = {"plain", "slash", "pierce", "blunt", "heat", "cold", "electric", "caustic", "poison", "psychic", "holy"};
+
+// The same rifle with each damage type against each enemy group: damage done per round.
+int RunDamageTypes(int count)
+{
+    TestFight fight;
+    if (count < 1 || !LoadTestFight(fight))
+    {
+        return 1;
+    }
+    std::printf("%-10s", "Type");
+    for (const delve::EnemyGroup& group : fight.catalog.enemyGroups)
+    {
+        std::printf(" %9s", group.name.c_str());
+    }
+    std::printf("\n");
+    const std::vector<delve::UnitSpec> party = fight.party;
+    for (int type = 1; type < static_cast<int>(delve::DamageType::Count); ++type)
+    {
+        std::printf("%-10s", kTypeNames[type]);
+        for (const delve::EnemyGroup& group : fight.catalog.enemyGroups)
+        {
+            fight.enemies.clear();
+            for (const std::string& id : group.units)
+            {
+                fight.enemies.push_back(*fight.catalog.Find(id));
+            }
+            fight.party = party;
+            for (delve::ActionSpec& action : fight.party[1].actions)
+            {
+                if (action.kind == delve::ActionKind::Projectile)
+                {
+                    action.damageType = static_cast<delve::DamageType>(type);
+                    const bool isPoison = action.damageType == delve::DamageType::Poison;
+                    action.lingerShare = isPoison ? 0.3 : 0.0; // poison does nothing special without it
+                    action.lingerTurns = 2;
+                }
+            }
+            double dealt = 0.0;
+            double rounds = 0.0;
+            for (int i = 0; i < count; ++i)
+            {
+                const std::uint64_t seed = static_cast<std::uint64_t>(i) + 1;
+                const delve::FightReport report = delve::RunAutoFight(delve::BuildRandomArena(seed), fight.party, fight.enemies, fight.aim, seed);
+                dealt += report.units[1].damageDealt;
+                rounds += report.rounds;
+            }
+            std::printf(" %9.1f", dealt / rounds);
+            std::fflush(stdout);
+        }
+        std::printf("\n");
+    }
+    return 0;
+}
+
 const char* CoverName(delve::TestCover cover)
 {
     switch (cover)
@@ -618,6 +675,10 @@ int main(int argc, char** argv)
     {
         return RunRoster(argc > 2 ? std::atoi(argv[2]) : 50);
     }
+    if (command == "types")
+    {
+        return RunDamageTypes(argc > 2 ? std::atoi(argv[2]) : 40);
+    }
     if (command == "milestones")
     {
         return RunMilestones(argc > 2 ? std::atoi(argv[2]) : 30, argc > 3 ? argv[3]
@@ -643,6 +704,7 @@ int main(int argc, char** argv)
                 "  milestones [count] [subclasses] [milestones] [small]\n"
                 "                  what each milestone adds to how far the party gets, against\n"
                 "                  groups of five enemies or three stronger ones\n"
+                "  types [count]   damage per round with each damage type against each enemy group\n"
                 "  speed           how many shots per second the core can resolve\n");
     return command.empty() ? 0 : 1;
 }

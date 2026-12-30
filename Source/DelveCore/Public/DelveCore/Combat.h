@@ -22,6 +22,13 @@ struct LingeringDamage
     int sourceId = kNoCreature;
     double damage = 0.0;
     int turnsLeft = 0;
+    DamageType type = DamageType::Plain;
+};
+
+struct Injury
+{
+    int sourceId = kNoCreature;
+    int round = 0;
 };
 
 struct Unit
@@ -39,6 +46,14 @@ struct Unit
     bool standing = true;
     bool reactionReady = true;
     bool hasAttacked = false; // this turn
+    double armorLost = 0.0;    // eaten away this fight
+    int chill = 0;             // cold hits since its last turn
+    double analyzed = 0.0;     // extra share of damage from the next attack of the other side
+    int analyzedBy = kNoCreature;
+    bool analysisUsed = false;
+    std::vector<Injury> hurtBy;
+    double bonusOwed = 0.0;    // for the next attack, once the current one is over
+    int pointsOwed = 0;        // action points to add next turn
     int extraReactions = 0;   // left this round
     int kills = 0;            // this fight
     bool killedNow = false;   // during the current attack
@@ -82,6 +97,7 @@ struct HazardArea
     double radius = 0.0;
     double damage = 0.0;
     int roundsLeft = 0;
+    DamageType type = DamageType::Plain;
 };
 
 struct SanctuaryArea
@@ -169,6 +185,11 @@ DELVECORE_API double HitDamage(const Unit& attacker, const ActionSpec& action);
 
 // The melee attack this unit would make if an enemy left its reach now, or null if it can't.
 DELVECORE_API const ActionSpec* OpportunityAttack(const Unit& unit);
+
+DELVECORE_API bool IsPhysical(DamageType type);
+
+// What one hit would really do, now and over the following turns, after shields, armor and resistance.
+DELVECORE_API double DamageAfterDefenses(const Unit& target, const ActionSpec& action, double damage);
 
 DELVECORE_API bool IsBehind(const Unit& target, const Unit& attacker, const Vec3& attackerFeet);
 

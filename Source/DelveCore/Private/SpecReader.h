@@ -141,5 +141,10 @@ private:
     bool ok = true;
 };
 
+inline constexpr std::initializer_list<std::pair<std::string_view, DamageType>> kDamageTypes{
+    {"plain", DamageType::Plain}, {"slash", DamageType::Slash}, {"pierce", DamageType::Pierce}, {"blunt", DamageType::Blunt},
+    {"heat", DamageType::Heat}, {"cold", DamageType::Cold}, {"electric", DamageType::Electric}, {"caustic", DamageType::Caustic},
+    {"poison", DamageType::Poison}, {"psychic", DamageType::Psychic}, {"holy", DamageType::Holy}};
+
 bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out, std::string& error, bool isNamed = true);
 }

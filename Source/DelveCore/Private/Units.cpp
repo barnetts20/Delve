@@ -27,12 +27,20 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
             {"mind", ActionKind::Mind}, {"blast", ActionKind::Blast}, {"shove", ActionKind::Shove}, {"heal", ActionKind::Heal},
             {"empower", ActionKind::Empower}, {"rush", ActionKind::Rush}, {"hide", ActionKind::Hide},
             {"suppress", ActionKind::Suppress}, {"sanctuary", ActionKind::Sanctuary}, {"catalyze", ActionKind::Catalyze},
-            {"summon", ActionKind::Summon}});
+            {"summon", ActionKind::Summon}, {"analyze", ActionKind::Analyze}});
+    if (value.Find("damageType") != nullptr)
+    {
+        reader.Choice<DamageType>("damageType", out.damageType, kDamageTypes);
+    }
+    if (value.Find("lingerType") != nullptr)
+    {
+        reader.Choice<DamageType>("lingerType", out.lingerType, kDamageTypes);
+    }
     const auto isOneOf = [&out](std::initializer_list<ActionKind> kinds)
     { return std::find(kinds.begin(), kinds.end(), out.kind) != kinds.end(); };
     const bool attacks = isOneOf({ActionKind::Projectile, ActionKind::Melee, ActionKind::Hazard, ActionKind::Mind, ActionKind::Blast});
     const bool gives = isOneOf({ActionKind::Shield, ActionKind::HelpUp, ActionKind::Heal, ActionKind::Empower, ActionKind::Rush,
-        ActionKind::Hide, ActionKind::Sanctuary});
+        ActionKind::Hide, ActionKind::Sanctuary, ActionKind::Analyze});
     const bool sized = isOneOf({ActionKind::Hazard, ActionKind::RaiseWall, ActionKind::Challenge, ActionKind::Blast,
         ActionKind::Suppress, ActionKind::Sanctuary});
     const bool isRanged = !isOneOf({ActionKind::Challenge, ActionKind::Rush, ActionKind::Sanctuary});
@@ -87,7 +95,7 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
 
 namespace
 {
-void ReadNames(ObjectReader& reader, std::string_view name, std::vector<std::string>& out)
+void ReadNames(ObjectReader& reader, std::string_view name, std::vector<std::string>& out, bool canRepeat = false)
 {
     if (const JsonValue* list = reader.Optional(name, JsonValue::Type::Array, "a list"))
     {
@@ -98,7 +106,7 @@ void ReadNames(ObjectReader& reader, std::string_view name, std::vector<std::str
                 reader.Fail(entry.line, "\"" + std::string(name) + "\" must be a list of names");
                 return;
             }
-            if (std::find(out.begin(), out.end(), entry.text) == out.end())
+            if (canRepeat || std::find(out.begin(), out.end(), entry.text) == out.end())
             {
                 out.push_back(entry.text);
             }
@@ -125,6 +133,21 @@ bool ReadReaction(ObjectReader& owner, std::string_view source, std::optional<Re
     return reader.Finish();
 }
 
+bool ReadResistances(ObjectReader& owner, std::string_view source, Resistances& out, std::string& error)
+{
+    const JsonValue* list = owner.Optional("resist", JsonValue::Type::Object, "an object");
+    if (list == nullptr)
+    {
+        return owner.Ok();
+    }
+    ObjectReader reader(*list, source, error);
+    for (const auto& [name, type] : kDamageTypes)
+    {
+        reader.Number(name, out[static_cast<std::size_t>(type)], -2.0, 1.0, false);
+    }
+    return reader.Finish();
+}
+
 bool ReadItem(const JsonValue& value, std::string_view source, ItemSpec& out, std::string& error)
 {
     ObjectReader reader(value, source, error);
@@ -143,6 +166,10 @@ bool ReadItem(const JsonValue& value, std::string_view source, ItemSpec& out, st
     reader.Number("armor", out.armor, 0.0, 1000.0, false);
     reader.Number("carriedShieldHealth", out.carriedShieldHealth, 0.0, 100000.0, false);
     reader.Number("moveMeters", out.moveMeters, -10.0, 10.0, false);
+    if (!ReadResistances(reader, source, out.resist, error))
+    {
+        return false;
+    }
     if (const JsonValue* action = reader.Optional("action", JsonValue::Type::Object, "an object"))
     {
         out.hasAction = true;
@@ -221,6 +248,12 @@ bool ReadUnit(const JsonValue& value, std::string_view source, const UnitCatalog
     reader.Whole("actionPoints", out.actionPoints, 1, 10, true);
     reader.Number("armor", out.armor, 0.0, 1000.0, false);
     reader.Number("carriedShieldHealth", out.carriedShieldHealth, 0.0, 100000.0, false);
+    reader.Number("energyShield", out.energyShield, 0.0, 100000.0, false);
+    reader.Flag("isLiving", out.isLiving);
+    if (!ReadResistances(reader, source, out.resist, error))
+    {
+        return false;
+    }
     reader.Flag("canBeHelpedUp", out.canBeHelpedUp);
     reader.Flag("isConstruct", out.isConstruct);
     std::optional<ReactionSpec> own;
@@ -294,6 +327,10 @@ bool Equip(UnitSpec& unit, const ItemSpec& item)
         unit.armor -= worn.armor;
         unit.carriedShieldHealth -= worn.carriedShieldHealth;
         unit.moveMeters -= worn.moveMeters;
+        for (std::size_t type = 0; type < unit.resist.size(); ++type)
+        {
+            unit.resist[type] -= worn.resist[type];
+        }
         std::erase_if(unit.actions, [&worn](const ActionSpec& action)
         {
             return (worn.hasAction && action.id == worn.id) || std::any_of(worn.extraActions.begin(), worn.extraActions.end(),
@@ -306,6 +343,10 @@ bool Equip(UnitSpec& unit, const ItemSpec& item)
     unit.armor += item.armor;
     unit.carriedShieldHealth += item.carriedShieldHealth;
     unit.moveMeters += item.moveMeters;
+    for (std::size_t type = 0; type < unit.resist.size(); ++type)
+    {
+        unit.resist[type] += item.resist[type];
+    }
     if (item.hasAction)
     {
         unit.actions.push_back(item.action);
@@ -419,6 +460,27 @@ bool LoadUnitCatalog(std::string_view json, std::string_view source, UnitCatalog
     };
     readTeam("testParty", loaded.testParty);
     readTeam("testEnemies", loaded.testEnemies);
+    if (const JsonValue* groups = reader.Optional("enemyGroups", JsonValue::Type::Array, "a list"))
+    {
+        for (const JsonValue& entry : groups->items)
+        {
+            ObjectReader group(entry, source, error);
+            EnemyGroup& read = loaded.enemyGroups.emplace_back();
+            group.Text("name", read.name);
+            ReadNames(group, "units", read.units, true);
+            if (!group.Finish())
+            {
+                return false;
+            }
+            for (const std::string& unit : read.units)
+            {
+                if (loaded.Find(unit) == nullptr)
+                {
+                    return group.Fail(entry.line, "unknown unit \"" + unit + "\"");
+                }
+            }
+        }
+    }
     if (!reader.Finish())
     {
         return false;

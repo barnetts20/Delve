@@ -243,7 +243,7 @@ bool ReadEffect(const JsonValue& value, std::string_view source, const UnitCatal
         reader.Choice<PassiveKind>("passive", out.passive.kind,
             {{"killStack", PassiveKind::KillStack},
                 {"killPoint", PassiveKind::KillPoint},
-                {"killRefresh", PassiveKind::KillRefresh},
+                {"killEmpower", PassiveKind::KillEmpower},
                 {"killHeal", PassiveKind::KillHeal},
                 {"killChain", PassiveKind::KillChain},
                 {"pain", PassiveKind::Pain},

@@ -37,13 +37,13 @@ UnitSpec MakeUnit(double initiative, std::vector<ActionSpec> actions, std::vecto
     return unit;
 }
 
-// The party starts at (5, 5) with more one meter apart behind it, in an empty 20 by 10 m room.
+// Up to two party members stand beside each other in an empty 20 by 10 m room.
 CombatState Start(const std::vector<UnitSpec>& party, const std::vector<UnitSpec>& enemies, std::vector<Vec3> enemySpots, CombatEvents& events)
 {
     Arena arena;
     arena.bounds = {0.0, 0.0, 20.0, 10.0};
     arena.obstacles.push_back({100, {10.0, 5.0, -0.1}, {10.0, 5.0, 0.1}});
-    arena.partySpots = {{5.0, 5.0, 0.0}, {4.0, 5.0, 0.0}};
+    arena.partySpots = {{5.0, 5.0, 0.0}, {4.0, 7.0, 0.0}};
     arena.enemySpots = std::move(enemySpots);
     CombatState state = StartCombat(arena, party, enemies, {0.0, 10.0, 0.0, 0.0, 0.0}, 1);
     StartNextTurn(state, events);
@@ -61,9 +61,9 @@ void KillsCanReward(TestContext& test)
 {
     CombatEvents events;
     ActionSpec blow = Blow(20.0);
-    blow.cooldown = 3;
+    blow.tag = "mainHand";
     CombatState state = Start({MakeUnit(10, {blow}, {{PassiveKind::KillStack, 0.1}, {PassiveKind::KillPoint, 1.0},
-                                  {PassiveKind::KillRefresh, 1.0}, {PassiveKind::KillHeal, 0.1}, {PassiveKind::KillChain, 0.5}})},
+                                  {PassiveKind::KillEmpower, 0.5}, {PassiveKind::KillHeal, 0.1}, {PassiveKind::KillChain, 0.5}})},
         {MakeUnit(1, {}), MakeUnit(1, {}), MakeUnit(1, {})}, {kNear, {5.0, 6.0, 0.0}, {18.0, 9.0, 0.0}}, events);
     FindUnit(state, 1)->health = 10.0;
     FindUnit(state, 2)->health = 20.0;
@@ -72,8 +72,7 @@ void KillsCanReward(TestContext& test)
     test.IsTrue(killer.actionPoints == 3, "a kill gives the action point back");
     test.IsNear(killer.health, 13.0, 1e-9, "and heals a tenth of maximum health");
     test.IsNear(Health(state, 3), 15.0, 1e-9, "and hurts the enemy next to the victim for half the victim's health");
-    test.IsTrue(CanUseAction(state, killer, 0), "and makes abilities ready again");
-    test.IsNear(HitDamage(killer, blow), 22.0, 1e-9, "and adds a tenth more damage");
+    test.IsNear(HitDamage(killer, blow), 32.0, 1e-9, "and adds a tenth more damage, and half an attack to the next one");
 }
 
 void HurtUnitsCanFightBack(TestContext& test)
@@ -223,6 +222,110 @@ void SpecialShotsAndBlows(TestContext& test)
     test.IsTrue(Health(ambush, 3) == 25.0 && !FindUnit(ambush, 1)->hidden, "a healthy target survives, and the attacker is seen");
 }
 
+ActionSpec Typed(ActionSpec action, DamageType type)
+{
+    action.damageType = type;
+    return action;
+}
+
+std::size_t Index(DamageType type) { return static_cast<std::size_t>(type); }
+
+void DamageTypesDiffer(TestContext& test)
+{
+    // Health lost to one 10-damage shot by a target with 4 armor and 10 points of energy shield, or only one of the two.
+    const auto lossFrom = [](DamageType type, double armor, double shield, double resist)
+    {
+        CombatEvents events;
+        UnitSpec target = MakeUnit(1, {});
+        target.armor = armor;
+        target.energyShield = shield;
+        target.resist[Index(type)] = resist;
+        CombatState state = Start({MakeUnit(10, {Typed(Shot(10.0), type)})}, {target}, {kFar}, events);
+        UseAction(state, 1, 0, At(state, 2), events);
+        return 30.0 - Health(state, 2);
+    };
+    test.IsNear(lossFrom(DamageType::Blunt, 4.0, 0.0, 0.0), 6.0, 1e-9, "armor stops blunt damage in full");
+    test.IsNear(lossFrom(DamageType::Pierce, 4.0, 0.0, 0.0), 8.0, 1e-9, "and piercing damage by half");
+    test.IsNear(lossFrom(DamageType::Heat, 4.0, 0.0, 0.0), 8.0, 1e-9, "and heat by half");
+    test.IsNear(lossFrom(DamageType::Electric, 4.0, 0.0, 0.0), 10.0, 1e-9, "but not electric");
+    test.IsNear(lossFrom(DamageType::Blunt, 0.0, 10.0, 0.0), 0.0, 1e-9, "an energy shield absorbs a hit");
+    test.IsNear(lossFrom(DamageType::Electric, 0.0, 10.0, 0.0), 5.0, 1e-9, "electric needs only half as much to break it");
+    test.IsNear(lossFrom(DamageType::Cold, 0.0, 0.0, 0.5), 5.0, 1e-9, "resistance stops a share");
+    test.IsNear(lossFrom(DamageType::Holy, 0.0, 0.0, -0.5), 15.0, 1e-9, "a weakness adds one");
+}
+
+void DamageTypesLeaveMarks(TestContext& test)
+{
+    const auto shoot = [](DamageType type, UnitSpec target, int shots, CombatEvents& events)
+    {
+        CombatState state = Start({MakeUnit(10, {Typed(Shot(2.0), type)}), MakeUnit(0, {})}, {std::move(target), MakeUnit(0, {})}, {kFar, {12.0, 7.0, 0.0}}, events);
+        FindUnit(state, 1)->actionPoints = shots;
+        for (int i = 0; i < shots; ++i)
+        {
+            UseAction(state, 1, 0, At(state, 3), events);
+        }
+        return state;
+    };
+    CombatEvents events;
+    UnitSpec machine = MakeUnit(5, {});
+    machine.isLiving = false;
+    test.IsTrue(FindUnit(shoot(DamageType::Heat, MakeUnit(5, {}), 1, events), 3)->lingering.size() == 1, "heat burns");
+    test.IsTrue(FindUnit(shoot(DamageType::Slash, MakeUnit(5, {}), 1, events), 3)->lingering.size() == 1, "slashing makes the living bleed");
+    test.IsTrue(FindUnit(shoot(DamageType::Slash, machine, 1, events), 3)->lingering.empty(), "but not machines");
+    test.IsNear(Health(shoot(DamageType::Electric, MakeUnit(5, {}), 1, events), 4), 29.5, 1e-9, "electric jumps to whoever is close, at a quarter");
+    test.IsNear(FindUnit(shoot(DamageType::Holy, MakeUnit(5, {}), 1, events), 2)->shield, 0.4, 1e-9, "holy damage shields an ally");
+
+    CombatState chilled = shoot(DamageType::Cold, MakeUnit(5, {}), 4, events);
+    StartNextTurn(chilled, events);
+    test.IsNear(FindUnit(chilled, 3)->movementLeft, 6.0 * 0.4, 1e-9, "four cold hits take away 60% of movement");
+    test.IsTrue(FindUnit(chilled, 3)->actionPoints == 2, "and freeze, for an action point");
+
+    UnitSpec plated = MakeUnit(5, {});
+    plated.armor = 1.0;
+    test.IsNear(FindUnit(shoot(DamageType::Caustic, plated, 3, events), 3)->armorLost, 1.0, 1e-9, "caustic damage eats armor until it is gone");
+
+    ActionSpec heal = MakeAction(ActionKind::Heal, 10.0, 0.0);
+    heal.amount = 10.0;
+    CombatState poisoned = Start({MakeUnit(10, {heal})}, {MakeUnit(1, {})}, {kFar}, events);
+    FindUnit(poisoned, 1)->health = 10.0;
+    FindUnit(poisoned, 1)->lingering.push_back({2, 1.0, 2, DamageType::Poison});
+    UseAction(poisoned, 1, 0, At(poisoned, 1), events);
+    test.IsNear(Health(poisoned, 1), 15.0, 1e-9, "poison halves healing");
+}
+
+void AssistsCountAsKills(TestContext& test)
+{
+    CombatEvents events;
+    const std::vector<PassiveSpec> rewards{{PassiveKind::KillPoint, 1.0}, {PassiveKind::KillHeal, 0.1}};
+    CombatState state = Start({MakeUnit(10, {Shot(10.0)}, rewards), MakeUnit(9, {Shot(25.0)}, rewards)}, {MakeUnit(1, {}), MakeUnit(0, {})}, {kFar, {12.0, 8.0, 0.0}}, events);
+    FindUnit(state, 1)->health = 10.0;
+    FindUnit(state, 2)->health = 10.0;
+    UseAction(state, 1, 0, At(state, 3), events);
+    StartNextTurn(state, events);
+    UseAction(state, 2, 0, At(state, 3), events);
+    test.IsTrue(Health(state, 1) == 13.0 && Health(state, 2) == 13.0, "everyone who hurt the victim this round is rewarded");
+    test.IsTrue(FindUnit(state, 2)->actionPoints == 3, "the killer gets the action point now");
+    StartNextTurn(state, events);
+    StartNextTurn(state, events);
+    test.IsTrue(FindUnit(state, 1)->actionPoints == 4, "and the helper on their next turn");
+}
+
+void AnalyzingHelpsTheNextAttack(TestContext& test)
+{
+    CombatEvents events;
+    ActionSpec analyze = MakeAction(ActionKind::Analyze, 25.0, 0.0);
+    analyze.amount = 0.5;
+    ActionSpec burst = Shot(2.0);
+    burst.count = 2;
+    CombatState state = Start({MakeUnit(10, {analyze}), MakeUnit(9, {burst})}, {MakeUnit(1, {})}, {kFar}, events);
+    test.IsTrue(UseAction(state, 1, 0, At(state, 3), events), "an enemy in view can be analyzed");
+    StartNextTurn(state, events);
+    UseAction(state, 2, 0, At(state, 3), events);
+    test.IsNear(Health(state, 3), 24.0, 1e-9, "every shot of the next attack does half again as much");
+    UseAction(state, 2, 0, At(state, 3), events);
+    test.IsNear(Health(state, 3), 20.0, 1e-9, "and the attack after that is normal");
+}
+
 void MilestonesChangeUnits(TestContext& test)
 {
     UnitCatalog catalog;
@@ -280,6 +383,10 @@ void AddMilestoneTests(std::vector<SelfTestEntry>& entries)
     entries.push_back({"Shields can do more", ShieldsCanDoMore});
     entries.push_back({"Lingering damage can spread", LingeringDamageCanSpread});
     entries.push_back({"Special shots and blows", SpecialShotsAndBlows});
+    entries.push_back({"Damage types differ", DamageTypesDiffer});
+    entries.push_back({"Damage types leave marks", DamageTypesLeaveMarks});
+    entries.push_back({"Assists count as kills", AssistsCountAsKills});
+    entries.push_back({"Analyzing helps the next attack", AnalyzingHelpsTheNextAttack});
     entries.push_back({"Milestones change units", MilestonesChangeUnits});
 }
 }

@@ -55,6 +55,12 @@ double ValueOfDamage(const Unit& target, double damage, double maximumDamage)
     return std::min(damage, left) + finishing;
 }
 
+double ValueOfHit(const Unit& target, const ActionSpec& action, double damage)
+{
+    const double through = DamageAfterDefenses(target, action, damage);
+    return ValueOfDamage(target, through, through);
+}
+
 // Free actions still get compared with others, as if they cost very little.
 double PriceOf(const ActionSpec& action)
 {
@@ -109,7 +115,7 @@ double MeleeValue(const CombatState& state, const Unit& unit, const ActionSpec& 
         {
             return 0.0;
         }
-        const double worth = contact == MeleeContact::Body ? ValueOfDamage(reached, damage, damage)
+        const double worth = contact == MeleeContact::Body ? ValueOfHit(reached, action, damage)
             : contact == MeleeContact::CarriedShield       ? damage * 0.4
                                                            : 0.0;
         value += reached.team == unit.team ? -1.5 * worth : worth;
@@ -130,7 +136,8 @@ double BlastValue(const CombatState& state, const Unit& unit, const Vec3& feet, 
         const double chance = std::clamp((action.radius + 0.4 - away) / 0.8, 0.0, 1.0);
         if (other.standing && chance > 0.0)
         {
-            value += ValueOfDamage(other, damage * chance, damage) * (other.team == unit.team ? -2.0 : 1.0);
+            const double through = DamageAfterDefenses(other, action, damage);
+            value += ValueOfDamage(other, through * chance, through) * (other.team == unit.team ? -2.0 : 1.0);
         }
     }
     return value;
@@ -231,12 +238,12 @@ Spot JudgeSpot(const CombatState& state, const Unit& unit, const Vec3& feet, int
             {
                 const double chance =
                     QuickHitChance(exposure, distance, ShotFor(state, unit, action, other.id).coneHalfAngleDegrees);
-                const double most = HitDamage(unit, action) * action.count;
+                const double most = DamageAfterDefenses(other, action, HitDamage(unit, action)) * action.count;
                 value = ValueOfDamage(other, chance * most, most) / PriceOf(action);
             }
             else if (action.kind == ActionKind::Mind && gap <= action.range && exposure > 0.0)
             {
-                value = ValueOfDamage(other, HitDamage(unit, action), HitDamage(unit, action)) / PriceOf(action);
+                value = ValueOfHit(other, action, HitDamage(unit, action)) / PriceOf(action);
             }
             else if (action.kind == ActionKind::Blast && distance <= action.range)
             {
@@ -434,7 +441,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 {
                     break;
                 }
-                const double most = HitDamage(unit, action) * action.count;
+                const double most = DamageAfterDefenses(other, action, HitDamage(unit, action)) * action.count;
                 Consider(best, (ValueOfDamage(other, preview.HitChance(other.id) * most, most) - allyChance * most * 1.5) / PriceOf(action),
                     index, {other.id, aim->point});
                 break;
@@ -473,6 +480,13 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                     other.health > other.spec.health * 0.4)
                 {
                     Consider(best, (7.5 + 40.0 * (action.exposeScale - 1.0)) / PriceOf(action), index, {other.id, other.body.feet});
+                }
+                break;
+            case ActionKind::Analyze:
+                if (enemy && other.standing && gap <= action.range && other.analyzed <= 0.0 && unit.actionPoints > action.cost)
+                {
+                    // Worth about one good attack, from whoever goes next.
+                    Consider(best, action.amount * std::min(14.0, other.health) / PriceOf(action), index, {other.id, other.body.feet});
                 }
                 break;
             case ActionKind::RaiseWall:
@@ -525,7 +539,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                     FindAimPoint(state.world, unit.id, other.id))
                 {
                     const double hinder = other.hinderedBy == kNoCreature && action.aimPenalty > 1.0 ? 3.0 : 0.0;
-                    Consider(best, (ValueOfDamage(other, HitDamage(unit, action), HitDamage(unit, action)) + hinder) / PriceOf(action), index,
+                    Consider(best, (ValueOfHit(other, action, HitDamage(unit, action)) + hinder) / PriceOf(action), index,
                         {other.id, other.body.feet});
                 }
                 break;
