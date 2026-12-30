@@ -692,6 +692,126 @@ int RunCardWorth(int situations)
     return 0;
 }
 
+std::string Quoted(const std::string& text)
+{
+    std::string out = "\"";
+    for (const char c : text)
+    {
+        out += c == '"' || c == '\\' ? std::string("\\") + c : std::string(1, c);
+    }
+    return out + "\"";
+}
+
+std::string QuotedList(const std::vector<std::string>& texts)
+{
+    std::string out = "[";
+    for (std::size_t i = 0; i < texts.size(); ++i)
+    {
+        out += (i > 0 ? "," : "") + Quoted(texts[i]);
+    }
+    return out + "]";
+}
+
+// What a card asks for, and its parts, for the review page.
+std::string CardFacts(const delve::CardSpec& card)
+{
+    const delve::UnitSpec nobody;
+    std::vector<std::string> needs;
+    for (const delve::Requirement& need : card.needs)
+    {
+        needs.push_back(delve::WhyNotMet(need, nobody));
+    }
+    std::string out = "\"cost\":" + std::to_string(card.cost) + ",\"power\":" + std::to_string(static_cast<int>(card.power)) + ",\"needs\":" + QuotedList(needs) + ",\"parts\":[";
+    for (std::size_t i = 0; i < card.parts.size(); ++i)
+    {
+        const delve::CardPart& part = card.parts[i];
+        std::vector<std::string> partNeeds;
+        for (const delve::Requirement& need : part.needs)
+        {
+            partNeeds.push_back(delve::WhyNotMet(need, nobody));
+        }
+        out += (i > 0 ? ",{" : "{") + std::string("\"text\":") + Quoted(part.text) + ",\"level\":" + std::to_string(part.wakesAt) + ",\"needs\":" + QuotedList(partNeeds) + "}";
+    }
+    return out + "]";
+}
+
+// Every starter deck and a spread of generated cards as JSON, with what the bench says each is worth.
+int WriteReviewData(const std::string& path, int situations, int generated)
+{
+    TestFight fight;
+    delve::CardCatalog cards;
+    delve::CardRules rules;
+    if (!LoadTestFight(fight) || !LoadAllCards(fight.catalog, cards) || !LoadGenerator(fight.catalog, rules))
+    {
+        return 1;
+    }
+    delve::CardBench bench(fight.catalog, fight.aim, situations, 1);
+    const auto worth = [&bench](const delve::CardSpec& card, const std::string& unit)
+    {
+        char text[32] = "null";
+        if (delve::CardBench::CanMeasure(card))
+        {
+            std::snprintf(text, sizeof(text), "%.1f", bench.Measure(card, unit) / std::max(1, card.cost));
+        }
+        return std::string(text);
+    };
+    std::ofstream out(path);
+    out << "{\"decks\":[";
+    for (std::size_t d = 0; d < cards.decks.size(); ++d)
+    {
+        const delve::DeckSpec& deck = *cards.decks[d];
+        const delve::UnitSpec unit = *fight.catalog.Find(deck.unit);
+        out << (d > 0 ? ",\n" : "\n") << "{\"unit\":" << Quoted(deck.unit) << ",\"cards\":[";
+        for (std::size_t i = 0; i < deck.cards.size();)
+        {
+            const delve::CardSpec& card = *deck.cards[i];
+            std::size_t copies = 0;
+            for (; i + copies < deck.cards.size() && deck.cards[i + copies] == deck.cards[i]; ++copies)
+            {
+            }
+            std::vector<std::string> asleep;
+            for (const delve::CardPart& part : card.parts)
+            {
+                asleep.push_back(delve::WhyAsleep(part, unit));
+            }
+            out << (i > 0 ? ",\n" : "\n") << "{\"id\":" << Quoted(card.id) << ",\"name\":" << Quoted(delve::DisplayName(card.id)) << ",\"copies\":" << copies << ","
+                << CardFacts(card) << ",\"asleep\":" << QuotedList(asleep) << ",\"does\":" << Quoted(delve::DescribeAction(delve::MakeCardAction(card, unit)))
+                << ",\"worth\":" << worth(card, deck.unit) << "}";
+            i += copies;
+        }
+        out << "]}";
+    }
+    out << "],\"found\":[";
+    delve::RandomStream random(7, delve::StreamId::Loot);
+    for (int written = 0; written < generated;)
+    {
+        delve::CardOrder order;
+        order.power = 20.0 + 10.0 * (written % 5);
+        delve::CardReceipt receipt;
+        const delve::CardSpec card = delve::GenerateCard(rules, fight.catalog, order, random, &receipt);
+        const std::vector<std::string> players = PlayersOf(card, fight.catalog);
+        if (players.empty())
+        {
+            continue;
+        }
+        delve::UnitSpec unit = *fight.catalog.Find(players[static_cast<std::size_t>(random.NextUnit() * static_cast<double>(players.size()))]);
+        out << (written > 0 ? ",\n" : "\n") << "{\"id\":" << Quoted("found" + std::to_string(written + 1)) << ",\"name\":" << Quoted(delve::DisplayName(card.id))
+            << ",\"base\":" << Quoted(receipt.base) << ",\"players\":" << QuotedList(players) << "," << CardFacts(card) << ",\"unit\":" << Quoted(unit.id) << ",\"does\":[";
+        bool first = true;
+        for (const int level : {1, 3, 5, 7, 10, 13, 16, 19})
+        {
+            unit.level = level;
+            out << (first ? "" : ",") << Quoted(delve::DescribeAction(delve::MakeCardAction(card, unit)));
+            first = false;
+        }
+        out << "],\"worth\":" << worth(card, unit.id) << "}";
+        ++written;
+    }
+    out << "]}\n";
+    std::printf("Wrote %s\n", path.c_str());
+    return 0;
+}
+
 // Measures many generated cards and shows where the prices are off: 1 means a part gives exactly what it costs.
 int RunGeneratorReport(int count, int situations, double power)
 {
@@ -1078,6 +1198,10 @@ int main(int argc, char** argv)
     {
         return RunGeneratorReport(argc > 2 ? std::atoi(argv[2]) : 300, argc > 3 ? std::atoi(argv[3]) : 20, argc > 4 ? std::atof(argv[4]) : 0.0);
     }
+    if (command == "review-data")
+    {
+        return WriteReviewData(argc > 2 ? argv[2] : "card-review.json", argc > 3 ? std::atoi(argv[3]) : 60, argc > 4 ? std::atoi(argv[4]) : 200);
+    }
     if (command == "roster")
     {
         return RunRoster(argc > 2 ? std::atoi(argv[2]) : 50, std::string(argv[argc - 1]) == "cards");
@@ -1119,6 +1243,8 @@ int main(int argc, char** argv)
                 "                  generates many cards and checks that every one follows the rules\n"
                 "  generator [count] [situations] [power]\n"
                 "                  generates cards, measures them, and shows where the prices are off\n"
+                "  review-data [file] [situations] [generated]\n"
+                "                  writes every starter deck and a spread of generated cards as JSON, for the review page\n"
                 "  roster [count] [cards]\n"
                 "                  the same for every subclass, each in the slot it is meant for\n"
                 "  milestones [count] [subclasses] [milestones] [small]\n"
