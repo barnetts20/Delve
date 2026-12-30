@@ -60,6 +60,7 @@ DelveRun StartRun(const std::vector<UnitSpec>& party, const DelveSettings& setti
     run.settings = settings;
     run.aim = aim;
     run.floors = RandomStream(seed, StreamId::Floor);
+    run.loot = RandomStream(seed, StreamId::Loot);
     for (const UnitSpec& member : party)
     {
         run.members.push_back({member.health, member.spentCards});
@@ -89,6 +90,7 @@ RunFight NextFight(DelveRun& run)
     for (std::size_t i = 0; i < party.size(); ++i)
     {
         party[i].spentCards = run.members[i].spentCards;
+        party[i].level = LevelAfter(run.fightsWon);
     }
     fight.state = StartCombat(BuildRandomArena(fight.seed), party, enemies, run.aim, fight.seed);
     for (std::size_t i = 0; i < party.size(); ++i)
@@ -115,6 +117,61 @@ int FinishFight(DelveRun& run, CombatState& state, CombatEvents& events)
         member.spentCards = restores ? std::vector<int>{} : SpentCards(state.units[i]);
     }
     return winner;
+}
+
+int LevelAfter(int fightsWon) { return std::min(20, 1 + fightsWon / 2); }
+
+std::vector<CardOffer> OfferCards(DelveRun& run, int count)
+{
+    std::vector<CardOffer> offers;
+    if (run.settings.foundCards == nullptr || run.settings.units == nullptr)
+    {
+        return offers;
+    }
+    for (int attempt = 0; attempt < count * 50 && static_cast<int>(offers.size()) < count; ++attempt)
+    {
+        CardOrder order;
+        order.party = &run.party;
+        order.power = RollPower(run.fightsWon, run.loot);
+        CardOffer offer;
+        const CardSpec card = GenerateCard(*run.settings.foundCards, *run.settings.units, order, run.loot);
+        std::vector<std::size_t> users;
+        for (std::size_t i = 0; i < run.party.size(); ++i)
+        {
+            if (run.party[i].deck != nullptr && WhyNotPlayable(card, run.party[i]).empty())
+            {
+                users.push_back(i);
+            }
+        }
+        if (users.empty())
+        {
+            continue;
+        }
+        offer.member = users[std::min(users.size() - 1, static_cast<std::size_t>(run.loot.NextUnit() * static_cast<double>(users.size())))];
+        offer.card = std::make_shared<const CardSpec>(card);
+
+        // It takes the place of the weakest card, and of the one with the most copies among those.
+        const std::vector<std::shared_ptr<const CardSpec>>& deck = run.party[offer.member].deck->cards;
+        const auto copies = [&deck](std::size_t slot) { return std::count(deck.begin(), deck.end(), deck[slot]); };
+        for (std::size_t slot = 1; slot < deck.size(); ++slot)
+        {
+            const double weaker = deck[offer.slot]->power - deck[slot]->power;
+            if (weaker > 0.0 || (weaker == 0.0 && copies(slot) > copies(offer.slot)))
+            {
+                offer.slot = slot;
+            }
+        }
+        offers.push_back(std::move(offer));
+    }
+    return offers;
+}
+
+void TakeCard(DelveRun& run, const CardOffer& offer)
+{
+    UnitSpec& member = run.party[offer.member];
+    DeckSpec deck = *member.deck;
+    deck.cards[offer.slot] = offer.card;
+    member.deck = std::make_shared<const DeckSpec>(std::move(deck));
 }
 
 int FightsUntilRestored(const DelveRun& run)

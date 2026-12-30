@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DelveCore/Cards.h"
 #include "DelveCore/Json.h"
 #include "DelveCore/Units.h"
 
@@ -149,10 +150,22 @@ inline constexpr std::initializer_list<std::pair<std::string_view, DamageType>> 
 inline constexpr std::initializer_list<std::pair<std::string_view, Stat>> kStats{{"strength", Stat::Strength}, {"agility", Stat::Agility},
     {"perception", Stat::Perception}, {"toughness", Stat::Toughness}, {"intellect", Stat::Intellect}, {"presence", Stat::Presence}};
 
+inline constexpr std::initializer_list<std::pair<std::string_view, ActionKind>> kActionKinds{{"projectile", ActionKind::Projectile}, {"melee", ActionKind::Melee}, {"shield", ActionKind::Shield},
+        {"mark", ActionKind::Mark}, {"raiseWall", ActionKind::RaiseWall}, {"hazard", ActionKind::Hazard},
+        {"helpUp", ActionKind::HelpUp}, {"challenge", ActionKind::Challenge},
+        {"mind", ActionKind::Mind}, {"blast", ActionKind::Blast}, {"shove", ActionKind::Shove}, {"heal", ActionKind::Heal},
+        {"empower", ActionKind::Empower}, {"rush", ActionKind::Rush}, {"hide", ActionKind::Hide},
+        {"suppress", ActionKind::Suppress}, {"sanctuary", ActionKind::Sanctuary}, {"catalyze", ActionKind::Catalyze},
+        {"summon", ActionKind::Summon}, {"analyze", ActionKind::Analyze}};
+
 // Scales, then adds to, one of an action's numbers. Returns false for an unknown name.
 bool ChangeAction(ActionSpec& action, std::string_view field, double scale, double add);
 
 void ReadNames(ObjectReader& reader, std::string_view name, std::vector<std::string>& out, bool canRepeat = false);
+
+// The needs of a card or one of its parts, and the changes a part makes. In Cards.cpp.
+bool ReadNeeds(ObjectReader& owner, std::string_view source, const UnitCatalog& units, bool canNeedStats, std::vector<Requirement>& out,
+    std::string& error);
 
 bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out, std::string& error, bool isNamed = true);
 }

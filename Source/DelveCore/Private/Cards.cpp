@@ -4,6 +4,8 @@
 #include "SpecReader.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <initializer_list>
 #include <utility>
 
 namespace delve
@@ -74,6 +76,8 @@ const ActionSpec* WeaponAttack(const CardSpec& card, const UnitSpec& unit)
     return best;
 }
 
+}
+
 bool ReadNeeds(ObjectReader& owner, std::string_view source, const UnitCatalog& units, bool canNeedStats, std::vector<Requirement>& out,
     std::string& error)
 {
@@ -134,6 +138,8 @@ bool ReadNeeds(ObjectReader& owner, std::string_view source, const UnitCatalog& 
     return owner.Ok();
 }
 
+namespace
+{
 bool ReadChange(const JsonValue& value, std::string_view source, CardChange& out, std::string& error)
 {
     ObjectReader reader(value, source, error);
@@ -193,6 +199,7 @@ bool ReadCard(const JsonValue& value, std::string_view source, const UnitCatalog
         return false;
     }
     reader.Text("id", out.id);
+    reader.Number("power", out.power, 1.0, 100.0, false);
     if (!ReadNeeds(reader, source, units, false, out.needs, error))
     {
         return false;
@@ -341,6 +348,204 @@ bool LoadCards(std::string_view json, std::string_view source, const UnitCatalog
     }
     out = std::move(loaded);
     return true;
+}
+
+namespace
+{
+// Writes one flat JSON object after another, leaving out whatever has its usual value.
+class LineWriter
+{
+public:
+    void Open(const char* name = nullptr, char bracket = '{')
+    {
+        Name(name);
+        text += bracket;
+        isFirst = true;
+    }
+
+    void Close(char bracket = '}')
+    {
+        text += bracket;
+        isFirst = false;
+    }
+
+    void Number(const char* name, double value, double usual = -12345.0)
+    {
+        if (value != usual)
+        {
+            char digits[32];
+            std::snprintf(digits, sizeof(digits), "%.10g", value);
+            Name(name);
+            text += digits;
+        }
+    }
+
+    void Text(const char* name, std::string_view value)
+    {
+        Name(name);
+        text += '"';
+        text += value; // names and descriptions never hold quotes or line breaks
+        text += '"';
+    }
+
+    void Flag(const char* name, bool value)
+    {
+        if (value)
+        {
+            Name(name);
+            text += "true";
+        }
+    }
+
+    std::string text;
+
+private:
+    void Name(const char* name)
+    {
+        text += isFirst ? "" : ", ";
+        isFirst = false;
+        if (name != nullptr)
+        {
+            text += '"';
+            text += name;
+            text += "\": ";
+        }
+    }
+
+    bool isFirst = true;
+};
+
+template <typename Kind>
+std::string_view NameIn(std::initializer_list<std::pair<std::string_view, Kind>> names, Kind kind)
+{
+    const auto found = std::find_if(names.begin(), names.end(), [kind](const auto& entry) { return entry.second == kind; });
+    return found != names.end() ? found->first : std::string_view{};
+}
+
+void WriteNeeds(LineWriter& out, const std::vector<Requirement>& needs)
+{
+    if (needs.empty())
+    {
+        return;
+    }
+    out.Open("needs", '[');
+    for (const Requirement& need : needs)
+    {
+        out.Open();
+        if (need.kind == Requirement::Kind::Stat)
+        {
+            out.Text("stat", NameIn(kStats, need.stat));
+            out.Number("minimum", need.minimum);
+        }
+        else
+        {
+            out.Open(need.kind == Requirement::Kind::Gear ? "gear" : need.kind == Requirement::Kind::Class ? "class" : "subclass", '[');
+            for (const std::string& name : need.anyOf)
+            {
+                out.Text(nullptr, name);
+            }
+            out.Close(']');
+        }
+        out.Close();
+    }
+    out.Close(']');
+}
+
+void WriteAction(LineWriter& out, const ActionSpec& action)
+{
+    const ActionSpec usual;
+    out.Open("action");
+    out.Text("kind", NameIn(kActionKinds, action.kind));
+    if (action.damageType != usual.damageType)
+    {
+        out.Text("damageType", NameIn(kDamageTypes, action.damageType));
+    }
+    if (action.lingerType != usual.lingerType)
+    {
+        out.Text("lingerType", NameIn(kDamageTypes, action.lingerType));
+    }
+    out.Number("cost", action.cost);
+    out.Flag("oncePerTurn", action.oncePerTurn);
+    out.Number("range", action.range, usual.range);
+    out.Number("damage", action.damage, usual.damage);
+    out.Number("count", action.count, usual.count);
+    out.Number("coneScale", action.coneScale, usual.coneScale);
+    out.Number("push", action.push, usual.push);
+    out.Number("amount", action.amount, usual.amount);
+    out.Number("radius", action.radius, usual.radius);
+    out.Number("rounds", action.rounds, usual.rounds);
+    out.Number("arcDegrees", action.arcDegrees, usual.arcDegrees);
+    out.Number("behindScale", action.behindScale, usual.behindScale);
+    out.Flag("ignoresArmor", action.ignoresArmor);
+    out.Number("lingerShare", action.lingerShare, usual.lingerShare);
+    out.Number("lingerTurns", action.lingerTurns, usual.lingerTurns);
+    out.Number("aimPenalty", action.aimPenalty, usual.aimPenalty);
+    out.Number("moveScale", action.moveScale, usual.moveScale);
+    out.Number("exposeScale", action.exposeScale, usual.exposeScale);
+    out.Number("weakenShare", action.weakenShare, usual.weakenShare);
+    out.Number("dazes", action.dazes, usual.dazes);
+    out.Number("pierces", action.pierces, usual.pierces);
+    out.Number("alsoEmpowers", action.alsoEmpowers, usual.alsoEmpowers);
+    out.Flag("drawsFire", action.drawsFire);
+    out.Flag("aroundUser", action.aroundUser);
+    out.Number("charge", action.charge, usual.charge);
+    if (!action.summons.empty())
+    {
+        out.Text("summons", action.summons);
+    }
+    out.Close();
+}
+}
+
+std::string WriteCard(const CardSpec& card)
+{
+    LineWriter out;
+    out.Open();
+    out.Text("id", card.id);
+    out.Number("power", card.power, 20.0);
+    WriteNeeds(out, card.needs);
+    if (card.usesWeapon)
+    {
+        out.Flag("usesWeapon", true);
+        out.Number("cost", card.cost);
+    }
+    else
+    {
+        WriteAction(out, card.action);
+    }
+    if (!card.parts.empty())
+    {
+        out.Open("parts", '[');
+        for (const CardPart& part : card.parts)
+        {
+            out.Open();
+            out.Text("text", part.text);
+            out.Number("wakesAt", part.wakesAt, 1);
+            WriteNeeds(out, part.needs);
+            out.Open("changes", '[');
+            for (const CardChange& change : part.changes)
+            {
+                out.Open();
+                switch (change.kind)
+                {
+                case CardChange::Kind::Type: out.Text("damageType", NameIn(kDamageTypes, change.type)); break;
+                case CardChange::Kind::OneShot: out.Text("becomes", "oneShot"); break;
+                case CardChange::Kind::Explosive: out.Text("becomes", "explosive"); break;
+                case CardChange::Kind::Number:
+                    out.Text("field", change.field);
+                    out.Number("scale", change.scale, 1.0);
+                    out.Number("add", change.add, 0.0);
+                    break;
+                }
+                out.Close();
+            }
+            out.Close(']');
+            out.Close();
+        }
+        out.Close(']');
+    }
+    out.Close();
+    return out.text;
 }
 
 std::string WhyNotMet(const Requirement& need, const UnitSpec& unit)

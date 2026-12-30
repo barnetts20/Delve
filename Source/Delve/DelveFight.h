@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 
+#include "DelveCore/CardGenerator.h"
 #include "DelveCore/Cards.h"
 #include "DelveCore/Combat.h"
 #include "DelveCore/DelveRun.h"
@@ -116,6 +117,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Delve")
 	bool bUseCards = true;
 
+	/** After every win, choose one of three generated cards. It replaces the weakest card in the deck of whoever can use it. */
+	UPROPERTY(EditAnywhere, Category = "Delve", meta = (EditCondition = "bUseCards"))
+	bool bFindCards = true;
+
 	/** Wins between restorations of health and cards. 0 for never. */
 	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "0"))
 	int32 RestoreEvery = 10;
@@ -148,6 +153,13 @@ public:
 	int32 GetFightsUntilRestored() const { return delve::FightsUntilRestored(Run); }
 	bool WasRestored() const { return bRestored; }
 	bool WasWon() const { return bWon; }
+	int32 GetLevel() const { return delve::LevelAfter(Run.fightsWon); }
+
+	/** The found cards to choose from after a win, and which one was taken. */
+	const TArray<delve::CardOffer>& GetOffers() const { return Offers; }
+	int32 GetTakenOffer() const { return TakenOffer; }
+	TArray<FString> DescribeOffer(int32 Index) const;
+	void TakeOffer(int32 Index);
 
 	/** Indexes of the actions the player can see: the kit first, then the cards still in hand. */
 	TArray<int32> GetVisibleActions(const delve::Unit& Unit) const;
@@ -180,7 +192,8 @@ private:
 	void BeginPlayerTurn();
 	void AfterPlayerChoice(const delve::CombatEvents& Events);
 	void FinishFight();
-	void SaveRoundTimes(const TCHAR* Result) const;
+	void SaveRoundTimes(const TCHAR* Result);
+	void AppendToFile(const TCHAR* Name, const TCHAR* Header, const FString& Lines) const;
 	void SyncShown();
 
 	void HandleKeys(ADelveFightHud* Hud);
@@ -246,6 +259,10 @@ private:
 	delve::AimTuning Aim;
 	delve::UnitCatalog Catalog;
 	delve::CardCatalog Cards;
+	delve::CardRules CardRules;
+	TArray<delve::CardOffer> Offers;
+	int32 TakenOffer = INDEX_NONE;
+	TArray<FString> PlayedCards; // finished lines for the file
 	delve::DelveRun Run;
 	TArray<FString> RunGroups;
 	FString EnemyName;

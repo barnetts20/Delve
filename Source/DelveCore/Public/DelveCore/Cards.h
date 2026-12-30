@@ -57,6 +57,7 @@ struct CardSpec
 {
     std::string id;
     int cost = 1;
+    double power = 20.0; // points per action point, once everything is awake; a basic attack is worth 10
     std::vector<Requirement> needs; // never a stat, so a card can't be dead because of a low one
     bool usesWeapon = false;        // starts from the basic attack of the weapon it needs, and gets stronger with it
     ActionSpec action;              // where it starts otherwise
@@ -83,6 +84,9 @@ inline constexpr int kStartingHand = 2;
 inline constexpr int kTurnsPerDraw = 2;
 
 DELVECORE_API bool LoadCards(std::string_view json, std::string_view source, const UnitCatalog& units, CardCatalog& out, std::string& error);
+
+// The card as JSON, on one line, in the form LoadCards reads.
+DELVECORE_API std::string WriteCard(const CardSpec& card);
 
 // Why a requirement isn't met, in plain words. Empty when it is.
 DELVECORE_API std::string WhyNotMet(const Requirement& need, const UnitSpec& unit);

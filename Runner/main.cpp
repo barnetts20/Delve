@@ -1,8 +1,11 @@
 #include "DelveCore/AimPreview.h"
 #include "DelveCore/AimTuning.h"
 #include "DelveCore/AutoFight.h"
+#include "DelveCore/CardBench.h"
+#include "DelveCore/CardGenerator.h"
 #include "DelveCore/Cards.h"
 #include "DelveCore/Milestones.h"
+#include "DelveCore/PlayerTurn.h"
 #include "DelveCore/SelfTest.h"
 #include "DelveCore/TestRoom.h"
 
@@ -12,6 +15,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -405,8 +410,137 @@ bool LoadDelve(const std::string& partyList, TestFight& fight, delve::DelveSetti
     return !settings.enemyGroups.empty();
 }
 
+bool LoadGenerator(const delve::UnitCatalog& units, delve::CardRules& out)
+{
+    std::string contents;
+    std::string error;
+    if (!ReadDataFile("card-generator.json", contents))
+    {
+        return false;
+    }
+    if (!delve::LoadCardRules(contents, "Data/card-generator.json", units, out, error))
+    {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return false;
+    }
+    return true;
+}
+
+// Every subclass that could play this card with the gear it starts with.
+std::vector<std::string> PlayersOf(const delve::CardSpec& card, const delve::UnitCatalog& units)
+{
+    std::vector<std::string> players;
+    for (const delve::UnitSpec& unit : units.units)
+    {
+        if (!unit.classId.empty() && delve::WhyNotPlayable(card, unit).empty())
+        {
+            players.push_back(unit.id);
+        }
+    }
+    return players;
+}
+
+// Whole decks of generated cards, for comparing with the starter decks.
+void GiveGeneratedDeck(delve::UnitSpec& unit, const delve::CardRules& rules, const delve::UnitCatalog& units, double power, delve::RandomStream& random)
+{
+    delve::DeckSpec deck;
+    deck.unit = unit.id;
+    const std::vector<delve::UnitSpec> only{unit};
+    delve::CardOrder order;
+    order.power = power;
+    order.party = &only;
+    while (deck.cards.size() < static_cast<std::size_t>(delve::kDeckSize))
+    {
+        const delve::CardSpec card = delve::GenerateCard(rules, units, order, random);
+        if (delve::WhyNotPlayable(card, unit).empty())
+        {
+            deck.cards.push_back(std::make_shared<const delve::CardSpec>(card));
+        }
+    }
+    unit.deck = std::make_shared<const delve::DeckSpec>(std::move(deck));
+}
+
+// Generates many cards and checks each one against the rules every card has to follow.
+int CheckGenerator(int count)
+{
+    TestFight fight;
+    delve::CardRules rules;
+    if (count < 1 || !LoadTestFight(fight) || !LoadGenerator(fight.catalog, rules))
+    {
+        return 1;
+    }
+    std::map<std::string, int> problems;
+    std::map<std::string, int> names;
+    std::map<std::string, int> players;
+    std::map<std::size_t, int> partCounts;
+    const auto start = std::chrono::steady_clock::now();
+    delve::RandomStream random(1, delve::StreamId::Loot);
+    for (int i = 0; i < count; ++i)
+    {
+        delve::CardOrder order;
+        order.power = 20.0 + std::floor(41.0 * random.NextUnit());
+        delve::CardReceipt receipt;
+        const delve::CardSpec card = delve::GenerateCard(rules, fight.catalog, order, random, &receipt);
+        for (const std::string& problem : delve::CheckCard(card, receipt, fight.catalog))
+        {
+            if (problems[problem]++ == 0)
+            {
+                std::printf("%s: %s\n  %s\n", card.id.c_str(), problem.c_str(), delve::WriteCard(card).c_str());
+            }
+        }
+        ++names[card.id];
+        ++partCounts[card.parts.size()];
+        for (const std::string& player : PlayersOf(card, fight.catalog))
+        {
+            ++players[player];
+        }
+    }
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    std::printf("%d cards in %.1f s, with %d different names\n", count, seconds, static_cast<int>(names.size()));
+    int bad = 0;
+    for (const auto& [problem, times] : problems)
+    {
+        std::printf("  %6d  %s\n", times, problem.c_str());
+        bad += times;
+    }
+    std::printf("%s\n\nShare of all cards each subclass can play with its starting gear\n", bad == 0 ? "Every card follows the rules." : "Some cards break the rules.");
+    for (const auto& [player, times] : players)
+    {
+        std::printf("  %-14s %3.0f%%\n", player.c_str(), 100.0 * times / count);
+    }
+    return bad == 0 ? 0 : 1;
+}
+
+// Prints generated cards the way a player would read them.
+int PrintGenerated(int count, double power, std::uint64_t seed)
+{
+    TestFight fight;
+    delve::CardRules rules;
+    if (count < 1 || !LoadTestFight(fight) || !LoadGenerator(fight.catalog, rules))
+    {
+        return 1;
+    }
+    delve::RandomStream random(seed, delve::StreamId::Loot);
+    for (int i = 0; i < count; ++i)
+    {
+        delve::CardOrder order;
+        order.power = power > 0.0 ? power : 20.0 + std::floor(41.0 * random.NextUnit());
+        delve::CardReceipt receipt;
+        const delve::CardSpec card = delve::GenerateCard(rules, fight.catalog, order, random, &receipt);
+        const std::vector<std::string> players = PlayersOf(card, fight.catalog);
+        delve::UnitSpec reader = players.empty() ? fight.party.front() : *fight.catalog.Find(players.front());
+        std::printf("%s   (power %.0f, %d action point%s)\n", delve::DisplayName(card.id).c_str(), card.power, card.cost, card.cost == 1 ? "" : "s");
+        for (const std::string& line : delve::DescribeCard(card, reader))
+        {
+            std::printf("    %s\n", line.c_str());
+        }
+        std::printf("\n");
+    }
+    return 0;
+}
+
 // How deep one party gets when fights keep coming.
-int RunDelves(int count, const std::string& partyList, bool withCards)
+int RunDelves(int count, const std::string& partyList, bool withCards, double generatedPower)
 {
     TestFight fight;
     delve::DelveSettings settings;
@@ -422,6 +556,26 @@ int RunDelves(int count, const std::string& partyList, bool withCards)
     for (delve::UnitSpec& member : fight.party)
     {
         delve::GiveStarterDeck(member, cards);
+    }
+    delve::CardRules rules;
+    const char* found = std::getenv("DELVE_CARDS_PER_WIN"); // lets the party pick up generated cards along the way
+    if ((generatedPower > 0.0 || found != nullptr) && !LoadGenerator(fight.catalog, rules))
+    {
+        return 1;
+    }
+    if (found != nullptr)
+    {
+        settings.foundCards = &rules;
+        settings.units = &fight.catalog;
+        settings.cardsPerWin = std::atoi(found);
+    }
+    delve::RandomStream random(1, delve::StreamId::Loot);
+    for (delve::UnitSpec& member : fight.party)
+    {
+        if (generatedPower > 0.0)
+        {
+            GiveGeneratedDeck(member, rules, fight.catalog, generatedPower, random);
+        }
     }
     const DelveSummary summary = RunManyDelves(count, fight, settings);
     std::printf("Fights won   average %.1f, median %d, best %d\n", summary.averageWon, summary.medianWon, summary.bestWon);
@@ -509,6 +663,142 @@ int RunCards(int count, const std::string& only)
         }
         member.deck = nullptr;
     }
+    return 0;
+}
+
+// Measures the starter decks' cards, and lists what they are worth.
+int RunCardWorth(int situations)
+{
+    TestFight fight;
+    delve::CardCatalog cards;
+    if (!LoadTestFight(fight) || !LoadAllCards(fight.catalog, cards))
+    {
+        return 1;
+    }
+    delve::CardBench bench(fight.catalog, fight.aim, situations, 1);
+    std::printf("%-14s %-20s %6s %8s\n", "Deck", "Card", "cost", "per AP");
+    for (const auto& deck : cards.decks)
+    {
+        for (std::size_t i = 0; i < deck->cards.size(); ++i)
+        {
+            const delve::CardSpec& card = *deck->cards[i];
+            if ((i == 0 || deck->cards[i] != deck->cards[i - 1]) && delve::CardBench::CanMeasure(card))
+            {
+                std::printf("%-14s %-20s %6d %8.1f\n", deck->unit.c_str(), card.id.c_str(), card.cost, bench.Measure(card, deck->unit) / std::max(1, card.cost));
+                std::fflush(stdout);
+            }
+        }
+    }
+    return 0;
+}
+
+// Measures many generated cards and shows where the prices are off: 1 means a part gives exactly what it costs.
+int RunGeneratorReport(int count, int situations, double power)
+{
+    TestFight fight;
+    delve::CardRules rules;
+    if (count < 1 || !LoadTestFight(fight) || !LoadGenerator(fight.catalog, rules))
+    {
+        return 1;
+    }
+    struct Sample
+    {
+        delve::CardSpec card;
+        delve::CardReceipt receipt;
+        std::string unit;
+        double worth = 0.0;
+    };
+    std::vector<Sample> samples;
+    delve::RandomStream random(1, delve::StreamId::Loot);
+    while (static_cast<int>(samples.size()) < count)
+    {
+        Sample sample;
+        delve::CardOrder order;
+        order.power = power > 0.0 ? power : 20.0 + std::floor(41.0 * random.NextUnit());
+        sample.card = delve::GenerateCard(rules, fight.catalog, order, random, &sample.receipt);
+        const std::vector<std::string> players = PlayersOf(sample.card, fight.catalog);
+        if (!players.empty())
+        {
+            sample.unit = players[static_cast<std::size_t>(random.NextUnit() * static_cast<double>(players.size()))];
+            samples.push_back(sample);
+        }
+    }
+    std::atomic<int> next{0};
+    const auto work = [&]
+    {
+        delve::CardBench bench(fight.catalog, fight.aim, situations, 1);
+        for (int i = next++; i < count; i = next++)
+        {
+            Sample& sample = samples[static_cast<std::size_t>(i)];
+            sample.worth = bench.Measure(sample.card, sample.unit);
+        }
+    };
+    std::vector<std::thread> threads;
+    for (unsigned int i = 1; i < std::max(1u, std::thread::hardware_concurrency()); ++i)
+    {
+        threads.emplace_back(work);
+    }
+    work();
+    for (std::thread& thread : threads)
+    {
+        thread.join();
+    }
+
+    // Machine-readable, one card per line, for fitting prices.
+    const std::string path = "generator-report.csv";
+    std::ofstream csv(path);
+    csv << "card,base,unit,power,cost,budget,worth,parts\n";
+    std::map<std::string, std::vector<double>> byBase;
+    std::map<std::string, std::vector<double>> byPart;
+    std::map<int, std::vector<double>> byPower;
+    std::vector<double> all;
+    for (const Sample& sample : samples)
+    {
+        double spent = 0.0;
+        for (const delve::CardReceipt::Line& line : sample.receipt.lines)
+        {
+            spent += line.points;
+        }
+        const double ratio = sample.worth / spent;
+        all.push_back(ratio);
+        byBase[sample.receipt.base].push_back(ratio);
+        byPower[static_cast<int>(sample.card.power) / 10 * 10].push_back(ratio);
+        csv << sample.card.id << ',' << sample.receipt.base << ',' << sample.unit << ',' << sample.card.power << ',' << sample.card.cost << ','
+            << spent << ',' << sample.worth << ',';
+        for (const delve::CardReceipt::Line& line : sample.receipt.lines)
+        {
+            csv << (line.modifier.empty() ? "core" : line.modifier) << ':' << line.points << ' ';
+            if (!line.modifier.empty())
+            {
+                byPart[line.modifier].push_back(ratio);
+            }
+        }
+        csv << '\n';
+    }
+    const auto print = [](const std::string& name, std::vector<double> ratios)
+    {
+        std::sort(ratios.begin(), ratios.end());
+        const std::size_t n = ratios.size();
+        std::printf("  %-16s %5d cards   middle %.2f   from %.2f to %.2f\n", name.c_str(), static_cast<int>(n), ratios[n / 2], ratios[n / 10], ratios[n * 9 / 10]);
+    };
+    std::printf("What the cards are worth for what they cost. 1.00 is exactly right; the range holds 8 cards in 10.\n\n");
+    print("All", all);
+    std::printf("\nBy power\n");
+    for (const auto& [start, ratios] : byPower)
+    {
+        print(std::to_string(start) + " to " + std::to_string(start + 9), ratios);
+    }
+    std::printf("\nBy base\n");
+    for (const auto& [name, ratios] : byBase)
+    {
+        print(name, ratios);
+    }
+    std::printf("\nCards with this modifier\n");
+    for (const auto& [name, ratios] : byPart)
+    {
+        print(name, ratios);
+    }
+    std::printf("\nEach card is listed in %s\n", path.c_str());
     return 0;
 }
 
@@ -764,11 +1054,29 @@ int main(int argc, char** argv)
     {
         const std::string party = argc > 3 ? argv[3] : "";
         const bool withCards = std::string(argv[argc - 1]) == "cards";
-        return RunDelves(argc > 2 ? std::atoi(argv[2]) : 50, party == "cards" ? "" : party, withCards);
+        const std::string last = argv[argc - 1];
+        const double generated = last.rfind("generated", 0) == 0 ? std::max(20.0, std::atof(last.substr(9).c_str())) : 0.0;
+        return RunDelves(argc > 2 ? std::atoi(argv[2]) : 50, party == "cards" || party == last ? "" : party, withCards, generated);
     }
     if (command == "cards")
     {
         return RunCards(argc > 2 ? std::atoi(argv[2]) : 40, argc > 3 ? argv[3] : "");
+    }
+    if (command == "card-worth")
+    {
+        return RunCardWorth(argc > 2 ? std::atoi(argv[2]) : 40);
+    }
+    if (command == "check-generator")
+    {
+        return CheckGenerator(argc > 2 ? std::atoi(argv[2]) : 100000);
+    }
+    if (command == "generate")
+    {
+        return PrintGenerated(argc > 2 ? std::atoi(argv[2]) : 5, argc > 3 ? std::atof(argv[3]) : 0.0, argc > 4 ? std::strtoull(argv[4], nullptr, 10) : 1);
+    }
+    if (command == "generator")
+    {
+        return RunGeneratorReport(argc > 2 ? std::atoi(argv[2]) : 300, argc > 3 ? std::atoi(argv[3]) : 20, argc > 4 ? std::atof(argv[4]) : 0.0);
     }
     if (command == "roster")
     {
@@ -799,9 +1107,18 @@ int main(int argc, char** argv)
                 "                  list such as defender,specialist,elementalist,doctor\n"
                 "  delves [count] [party] [cards]\n"
                 "                  how many fights in a row a party wins as enemies get stronger,\n"
-                "                  with starter decks or without\n"
+                "                  with starter decks, without, or with decks of generated cards\n"
+                "                  (end with generated20 to generated60 for their power)\n"
                 "  cards [count] [cards]\n"
                 "                  what each starter card adds, in a deck of nothing else\n"
+                "  card-worth [situations]\n"
+                "                  what one play of each starter card is worth; a basic action is 10\n"
+                "  generate [count] [power] [seed]\n"
+                "                  prints generated cards; leave the power out for a mix\n"
+                "  check-generator [count]\n"
+                "                  generates many cards and checks that every one follows the rules\n"
+                "  generator [count] [situations] [power]\n"
+                "                  generates cards, measures them, and shows where the prices are off\n"
                 "  roster [count] [cards]\n"
                 "                  the same for every subclass, each in the slot it is meant for\n"
                 "  milestones [count] [subclasses] [milestones] [small]\n"

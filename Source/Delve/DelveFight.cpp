@@ -167,6 +167,16 @@ bool ADelveFight::LoadData()
 		Fail(DelveData::ToString(Error));
 		return false;
 	}
+	if (!DelveData::LoadText(TEXT("Data/card-generator.json"), Text, FileError))
+	{
+		Fail(FileError);
+		return false;
+	}
+	if (!delve::LoadCardRules(Text, "Data/card-generator.json", Catalog, CardRules, Error))
+	{
+		Fail(DelveData::ToString(Error));
+		return false;
+	}
 	return true;
 }
 
@@ -200,6 +210,8 @@ void ADelveFight::ResetView()
 	bPlayerActs = false;
 	bRestored = false;
 	bWon = false;
+	Offers.Reset();
+	TakenOffer = INDEX_NONE;
 	ActiveUnit = delve::kNoCreature;
 }
 
@@ -235,6 +247,8 @@ void ADelveFight::NewRun()
 	delve::DelveSettings Settings;
 	Settings.restoreEvery = RestoreEvery;
 	Settings.growthPerFight = GrowthPerFight;
+	Settings.foundCards = bFindCards ? &CardRules : nullptr;
+	Settings.units = &Catalog;
 	RunGroups.Reset();
 	TArray<FString> GroupNames;
 	for (const delve::EnemyGroup& Group : Catalog.enemyGroups)
@@ -446,6 +460,13 @@ void ADelveFight::FinishFight()
 	SaveRoundTimes(bWon ? TEXT("won") : TEXT("lost"));
 	delve::CombatEvents Events;
 	delve::FinishFight(Run, State, Events); // after a win, everyone gets back up
+	if (bWon)
+	{
+		for (delve::CardOffer& Offer : delve::OfferCards(Run, 3))
+		{
+			Offers.Add(MoveTemp(Offer));
+		}
+	}
 	bRestored = bWon && RestoreEvery > 0 && Run.fightsWon % RestoreEvery == 0;
 	Playback.Play(State, Events);
 	SelectedAction = INDEX_NONE;
@@ -453,19 +474,14 @@ void ADelveFight::FinishFight()
 	Phase = EDelveFightPhase::Over;
 }
 
-void ADelveFight::SaveRoundTimes(const TCHAR* Result) const
+void ADelveFight::SaveRoundTimes(const TCHAR* Result)
 {
-	const FString Path = FPaths::ProjectSavedDir() / TEXT("Delve/run-rounds.csv");
 	int32 CardsPlayed = 0;
 	for (const delve::Unit& Unit : State.units)
 	{
 		CardsPlayed += static_cast<int32>(delve::SpentCards(Unit).size() - Unit.spec.spentCards.size());
 	}
 	FString Lines;
-	if (!IFileManager::Get().FileExists(*Path))
-	{
-		Lines += TEXT("time,seed,fight,enemies,party,result,round,player seconds,playback seconds,player turns,cards played this fight\n");
-	}
 	for (const FDelveRoundTime& Round : RoundTimes)
 	{
 		Lines += FString::Printf(TEXT("%s,%d,%d,%s,%s,%s,%d,%.1f,%.1f,%d,%d\n"), *FDateTime::Now().ToString(), Seed, FightNumber, *EnemyName,
@@ -473,7 +489,58 @@ void ADelveFight::SaveRoundTimes(const TCHAR* Result) const
 		UE_LOG(LogDelveFight, Log, TEXT("Round %d took %.0f s: %.0f s of choices, %.0f s of playback"), Round.Round, Round.Total(),
 			Round.PlayerSeconds, Round.PlaybackSeconds);
 	}
-	FFileHelper::SaveStringToFile(Lines, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	AppendToFile(TEXT("run-rounds.csv"), TEXT("time,seed,fight,enemies,party,result,round,player seconds,playback seconds,player turns,cards played this fight\n"), Lines);
+	AppendToFile(TEXT("cards-played.csv"), TEXT("seed,fight,round,unit,card,power,health taken from enemies,health lost by friends\n"), FString::Join(PlayedCards, TEXT("")));
+	PlayedCards.Reset();
+}
+
+void ADelveFight::AppendToFile(const TCHAR* Name, const TCHAR* Header, const FString& Lines) const
+{
+	if (Lines.IsEmpty())
+	{
+		return;
+	}
+	const FString Path = FPaths::ProjectSavedDir() / TEXT("Delve") / Name;
+	const FString Text = IFileManager::Get().FileExists(*Path) ? Lines : Header + Lines;
+	FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+}
+
+// Found cards
+
+TArray<FString> ADelveFight::DescribeOffer(int32 Index) const
+{
+	const delve::CardOffer& Offer = Offers[Index];
+	delve::UnitSpec Member = Run.party[Offer.member];
+	Member.level = GetLevel();
+	TArray<FString> Lines;
+	const FString Owner = DelveData::ToString(delve::DisplayName(Member.id));
+	const FString Old = DelveData::ToString(delve::DisplayName(Member.deck->cards[Offer.slot]->id));
+	Lines.Add(FString::Printf(TEXT("Power %.0f, %d action point%s"), Offer.card->power, Offer.card->cost, Offer.card->cost == 1 ? TEXT("") : TEXT("s")));
+	Lines.Add(TakenOffer == Index ? FString::Printf(TEXT("Now in the deck of the %s"), *Owner) : FString::Printf(TEXT("For the %s, instead of %s"), *Owner, *Old));
+	Lines.Add(DelveData::ToString(delve::DescribeAction(delve::MakeCardAction(*Offer.card, Member))));
+	for (const std::string& Line : delve::DescribeCard(*Offer.card, Member))
+	{
+		Lines.Add(DelveData::ToString(Line));
+	}
+	return Lines;
+}
+
+void ADelveFight::TakeOffer(int32 Index)
+{
+	if (Phase != EDelveFightPhase::Over || !Offers.IsValidIndex(Index) || TakenOffer != INDEX_NONE)
+	{
+		return;
+	}
+	FString Lines;
+	for (int32 Other = 0; Other < Offers.Num(); ++Other)
+	{
+		// One card per line, in the same form as Data/cards.json, so good finds can be copied over.
+		Lines += FString::Printf(TEXT("%s\t%d\t%d\t%s\n"), Other == Index ? TEXT("taken") : TEXT("left"), Seed, FightNumber,
+			*DelveData::ToString(delve::WriteCard(*Offers[Other].card)));
+	}
+	AppendToFile(TEXT("found-cards.txt"), TEXT("choice\tseed\tfight\tcard\n"), Lines);
+	delve::TakeCard(Run, Offers[Index]);
+	TakenOffer = Index;
 }
 
 // What the interface asks for
@@ -654,8 +721,21 @@ void ADelveFight::UseSelectedAction()
 	const bool bSelf = delve::TargetingOf(*Action) == delve::Targeting::Self;
 	const delve::ActionTarget Target = bSelf ? delve::ActionTarget{Unit->id, Unit->body.feet} : Hover.Target;
 	delve::CombatEvents Events;
+	const std::shared_ptr<const delve::CardSpec> Card = Action->deckSlot >= 0 ? Unit->spec.deck->cards[static_cast<size_t>(Action->deckSlot)] : nullptr;
 	if (delve::UseAction(State, Unit->id, static_cast<size_t>(SelectedAction), Target, Events))
 	{
+		if (Card != nullptr)
+		{
+			double Hurt = 0.0;
+			double FriendsHurt = 0.0;
+			for (const delve::CombatEvent& Event : Events)
+			{
+				const delve::Unit* Struck = Event.type == delve::CombatEventType::Damaged ? delve::FindUnit(State, Event.targetId) : nullptr;
+				(Struck != nullptr && Struck->team == delve::kPartyTeam ? FriendsHurt : Hurt) += Struck != nullptr ? Event.amount : 0.0;
+			}
+			PlayedCards.Add(FString::Printf(TEXT("%d,%d,%d,%s,%s,%.0f,%.1f,%.1f\n"), Seed, FightNumber, State.round, *DelveData::ToString(Unit->spec.id),
+				*DelveData::ToString(Card->id), Card->power, Hurt, FriendsHurt));
+		}
 		AfterPlayerChoice(Events);
 	}
 }
@@ -672,6 +752,17 @@ void ADelveFight::HandleKeys(ADelveFightHud* Hud)
 	const bool bIsFighting = Phase == EDelveFightPhase::Playing || Phase == EDelveFightPhase::Player;
 	const bool bShift = Player->IsInputKeyDown(EKeys::LeftShift) || Player->IsInputKeyDown(EKeys::RightShift);
 	const bool bNext = Player->WasInputKeyJustPressed(EKeys::N);
+	if (Phase == EDelveFightPhase::Over && bWon)
+	{
+		const FKey Choices[] = {EKeys::One, EKeys::Two, EKeys::Three};
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Choices); ++Index)
+		{
+			if (Player->WasInputKeyJustPressed(Choices[Index]))
+			{
+				TakeOffer(Index);
+			}
+		}
+	}
 	if (Phase == EDelveFightPhase::Over && bWon && bNext && !bShift)
 	{
 		NextFight();

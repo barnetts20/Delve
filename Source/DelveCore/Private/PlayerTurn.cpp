@@ -397,6 +397,26 @@ std::string DescribeAction(const ActionSpec& action)
     {
         text += " Pushes " + Number(action.push) + " m.";
     }
+    if (action.splashShare > 0.0)
+    {
+        text += " Everyone within " + Number(action.splashRadius) + " m of the target takes " + Percent(action.splashShare) + " of it.";
+    }
+    if (action.weakenShare > 0.0)
+    {
+        text += " Whoever it hurts does " + Percent(action.weakenShare) + " less damage until your next turn.";
+    }
+    if (action.aimPenalty > 1.0 && action.kind != ActionKind::Suppress)
+    {
+        text += " Whoever it hurts aims " + Percent(action.aimPenalty - 1.0) + " worse.";
+    }
+    if (action.healSelfShare > 0.0)
+    {
+        text += " Heals you for " + Percent(action.healSelfShare) + " of the damage.";
+    }
+    if (action.healAllyShare > 0.0)
+    {
+        text += " Heals a wounded friend for " + Percent(action.healAllyShare) + " of the damage.";
+    }
     if (action.behindScale > 1.0)
     {
         text += " " + Number(action.behindScale) + " times the damage from behind.";

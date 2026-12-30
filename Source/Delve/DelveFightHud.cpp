@@ -184,7 +184,11 @@ bool ADelveFightHud::Click()
 	{
 		return IsMouseOverPanel();
 	}
-	if (Pressed->Action == EndTurn)
+	if (Pressed->Action >= FirstOffer)
+	{
+		Fight->TakeOffer(Pressed->Action - FirstOffer);
+	}
+	else if (Pressed->Action == EndTurn)
 	{
 		Fight->EndPlayerTurn();
 	}
@@ -296,8 +300,8 @@ void ADelveFightHud::DrawRoundInfo()
 		11.0f, TextColor);
 	const int32 Left = Fight->GetFightsUntilRestored();
 	const FString Rest = Fight->GetPhase() == EDelveFightPhase::Over || Left <= 0 ? FString::Printf(TEXT("Seed %d"), Fight->Seed)
-		: Left == 1 ? FString::Printf(TEXT("Seed %d. Win this to be restored"), Fight->Seed)
-					: FString::Printf(TEXT("Seed %d. Restored after %d wins"), Fight->Seed, Left);
+		: Left == 1 ? FString::Printf(TEXT("Level %d. Win this to be restored"), Fight->GetLevel())
+					: FString::Printf(TEXT("Level %d. Restored after %d wins"), Fight->GetLevel(), Left);
 	Write(Rest, FVector2D(24.0, 68.0) * Ui, 11.0f, DimColor);
 }
 
@@ -488,6 +492,7 @@ TArray<FString> ADelveFightHud::ExplainAction(const delve::Unit& Unit, int32 Ind
 	}
 	if (Action.deckSlot >= 0 && Unit.spec.deck != nullptr)
 	{
+		Lines[0] += FString::Printf(TEXT("  (power %.0f)"), Unit.spec.deck->cards[static_cast<size_t>(Action.deckSlot)]->power);
 		for (const std::string& Line : delve::DescribeCard(*Unit.spec.deck->cards[static_cast<size_t>(Action.deckSlot)], Unit.spec))
 		{
 			Lines.Append(Wrap(DelveData::ToString(Line), 11.0f, Width));
@@ -699,4 +704,53 @@ void ADelveFightHud::DrawResult()
 	Write(After, Middle + FVector2D(0.0, 30.0 * Ui), 11.0f, TextColor, true);
 	Write(bWon ? TEXT("N  next fight     R  same run again") : TEXT("N  new run     G  other enemies     R  same run again"),
 		Middle + FVector2D(0.0, 54.0 * Ui), 11.0f, DimColor, true);
+	if (bWon && !Fight->GetOffers().IsEmpty())
+	{
+		DrawOffers(Middle.Y + Half.Y + 14.0 * Ui);
+	}
+}
+
+/** Three found cards side by side, below the result. */
+void ADelveFightHud::DrawOffers(double Top)
+{
+	const int32 Count = Fight->GetOffers().Num();
+	const int32 Taken = Fight->GetTakenOffer();
+	const double Gap = 10.0 * Ui;
+	const double Width = FMath::Min(330.0 * Ui, (Screen.X - 40.0 * Ui) / Count - Gap);
+	const double LineHeight = 18.0 * Ui;
+	const double Left = (Screen.X - (Width + Gap) * Count + Gap) * 0.5;
+	const FString Title = Taken == INDEX_NONE ? TEXT("You found cards. Take one with a click or 1 to 3, or leave them") : TEXT("Taken");
+	Write(Title, FVector2D(Screen.X * 0.5, Top), 13.0f, TextColor, true);
+
+	TArray<TArray<FString>> Texts;
+	int32 MostLines = 0;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		TArray<FString>& Lines = Texts.AddDefaulted_GetRef();
+		for (const FString& Line : Fight->DescribeOffer(Index))
+		{
+			Lines.Append(Wrap(Line, 10.0f, static_cast<float>(Width - 24.0 * Ui)));
+		}
+		MostLines = FMath::Max(MostLines, Lines.Num());
+	}
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const FVector2D Corner(Left + (Width + Gap) * Index, Top + 28.0 * Ui);
+		const FBox2D Area(Corner, Corner + FVector2D(Width, 44.0 * Ui + LineHeight * MostLines));
+		const bool bCanTake = Taken == INDEX_NONE;
+		Panel(Area, Taken == Index ? ChosenColor : bCanTake && Area.IsInside(Mouse) ? HotColor : CardColor);
+		const FLinearColor& NameColor = bCanTake || Taken == Index ? WarnColor : DimColor;
+		const TArray<FString> Name = Wrap(DelveData::ToString(delve::DisplayName(Fight->GetOffers()[Index].card->id)), 12.0f, static_cast<float>(Width - 24.0 * Ui));
+		Write(Name.IsEmpty() ? FString() : Name[0] + (Name.Num() > 1 ? TEXT("...") : TEXT("")), Corner + FVector2D(12.0, 8.0) * Ui, 12.0f, NameColor);
+		for (int32 Line = 0; Line < Texts[Index].Num(); ++Line)
+		{
+			const bool bAsleep = Texts[Index][Line].StartsWith(TEXT("Asleep"));
+			Write(Texts[Index][Line], Corner + FVector2D(12.0 * Ui, 34.0 * Ui + LineHeight * Line), 10.0f, bAsleep ? DimColor : TextColor);
+		}
+		if (bCanTake)
+		{
+			Panels.Add(Area);
+			Buttons.Add({Area, FirstOffer + Index});
+		}
+	}
 }

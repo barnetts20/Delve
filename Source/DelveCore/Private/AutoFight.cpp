@@ -155,6 +155,16 @@ DelveReport RunAutoDelve(const std::vector<UnitSpec>& party, const DelveSettings
         {
             break;
         }
+        for (int i = 0; i < settings.cardsPerWin && settings.foundCards != nullptr; ++i)
+        {
+            const std::vector<CardOffer> offers = OfferCards(run, 3);
+            const auto best = std::max_element(offers.begin(), offers.end(),
+                [](const CardOffer& a, const CardOffer& b) { return a.card->power < b.card->power; });
+            if (best != offers.end())
+            {
+                TakeCard(run, *best);
+            }
+        }
     }
     report.fightsWon = run.fightsWon;
     return report;

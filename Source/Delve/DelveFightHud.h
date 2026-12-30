@@ -43,6 +43,7 @@ private:
 		int32 Action = INDEX_NONE; // an action's index, or EndTurn
 	};
 	static constexpr int32 EndTurn = -2;
+	static constexpr int32 FirstOffer = 1000; // then one for each found card
 
 	bool ReadMouse(FVector2D& OutMouse) const;
 	void Panel(const FBox2D& Area, const FLinearColor& Color);
@@ -66,6 +67,7 @@ private:
 	void DrawLog();
 	void DrawHelp();
 	void DrawResult();
+	void DrawOffers(double Top);
 
 	UPROPERTY()
 	TObjectPtr<UFont> TextFont;

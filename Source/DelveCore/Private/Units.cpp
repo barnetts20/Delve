@@ -20,14 +20,7 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     {
         reader.Text("id", out.id);
     }
-    reader.Choice<ActionKind>("kind", out.kind,
-        {{"projectile", ActionKind::Projectile}, {"melee", ActionKind::Melee}, {"shield", ActionKind::Shield},
-            {"mark", ActionKind::Mark}, {"raiseWall", ActionKind::RaiseWall}, {"hazard", ActionKind::Hazard},
-            {"helpUp", ActionKind::HelpUp}, {"challenge", ActionKind::Challenge},
-            {"mind", ActionKind::Mind}, {"blast", ActionKind::Blast}, {"shove", ActionKind::Shove}, {"heal", ActionKind::Heal},
-            {"empower", ActionKind::Empower}, {"rush", ActionKind::Rush}, {"hide", ActionKind::Hide},
-            {"suppress", ActionKind::Suppress}, {"sanctuary", ActionKind::Sanctuary}, {"catalyze", ActionKind::Catalyze},
-            {"summon", ActionKind::Summon}, {"analyze", ActionKind::Analyze}});
+    reader.Choice<ActionKind>("kind", out.kind, kActionKinds);
     if (value.Find("damageType") != nullptr)
     {
         reader.Choice<DamageType>("damageType", out.damageType, kDamageTypes);
