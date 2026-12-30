@@ -38,6 +38,7 @@ private:
 	bool ReadMouse(FVector2D& OutMouse) const;
 	void Panel(const FBox2D& Area, const FLinearColor& Color);
 	void Bar(const FBox2D& Area, double Share, const FLinearColor& Color);
+	double Pips(const FVector2D& At, int32 Filled, int32 Total, const FLinearColor& Color);
 	FVector2D Measure(const FString& Text, float Size) const;
 	void Write(const FString& Text, const FVector2D& At, float Size, const FLinearColor& Color, bool bCenter = false);
 	TArray<FString> Wrap(const FString& Text, float Size, float Width) const;

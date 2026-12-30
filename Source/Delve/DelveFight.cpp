@@ -244,11 +244,11 @@ void ADelveFight::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (!bTookOver)
-	{
-		TakeOverPlayer();
-	}
 	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	if (Player != nullptr && (!bTookOver || Player->GetPawn() != nullptr))
+	{
+		TakeOverPlayer(); // again if a pawn shows up late, as it can in a streamed level
+	}
 	ADelveFightHud* Hud = Player != nullptr ? Cast<ADelveFightHud>(Player->GetHUD()) : nullptr;
 	if (Hud != nullptr)
 	{
@@ -475,10 +475,6 @@ FLinearColor ADelveFight::ColorOf(int32 UnitId) const
 void ADelveFight::TakeOverPlayer()
 {
 	APlayerController* Player = GetWorld()->GetFirstPlayerController();
-	if (Player == nullptr)
-	{
-		return;
-	}
 	if (APawn* Pawn = Player->GetPawn())
 	{
 		Player->UnPossess();
@@ -486,6 +482,10 @@ void ADelveFight::TakeOverPlayer()
 		Pawn->SetActorEnableCollision(false);
 	}
 	Player->SetViewTarget(this);
+	if (bTookOver)
+	{
+		return;
+	}
 	Player->ClientSetHUD(ADelveFightHud::StaticClass());
 	Player->SetShowMouseCursor(true);
 	FInputModeGameAndUI Mode;
@@ -985,11 +985,11 @@ void ADelveFight::BuildUnits()
 	for (const delve::Obstacle& Obstacle : State.world.obstacles)
 	{
 		// Show carried shields at the size the rules give them.
-		const delve::Unit* Owner = delve::FindUnit(State, Obstacle.ownerId);
-		const FDelveUnitShapes* Made = Owner != nullptr ? UnitShapes.Find(Owner->id) : nullptr;
+		const delve::Unit* Holder = delve::FindUnit(State, Obstacle.ownerId);
+		const FDelveUnitShapes* Made = Holder != nullptr ? UnitShapes.Find(Holder->id) : nullptr;
 		if (Made != nullptr)
 		{
-			const delve::Vec3 Offset = Obstacle.center - Owner->body.feet;
+			const delve::Vec3 Offset = Obstacle.center - Holder->body.feet;
 			Made->Shield->SetRelativeLocation(FVector(FVector2D(Offset.x, Offset.y).Size(), 0.0, Offset.z) * DelveUnits::CentimetersPerMeter);
 			Made->Shield->SetRelativeScale3D(FVector(Obstacle.halfSize.x, Obstacle.halfSize.y, Obstacle.halfSize.z) * 2.0);
 		}

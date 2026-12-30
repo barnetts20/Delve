@@ -79,6 +79,19 @@ void ADelveFightHud::Bar(const FBox2D& Area, double Share, const FLinearColor& C
 	Panel(Fill, Color);
 }
 
+/** Small squares, one for each point. Returns where they end. */
+double ADelveFightHud::Pips(const FVector2D& At, int32 Filled, int32 Total, const FLinearColor& Color)
+{
+	const double Size = 10.0 * Ui;
+	const double Step = 14.0 * Ui;
+	for (int32 Index = 0; Index < Total; ++Index)
+	{
+		const FVector2D Corner = At + FVector2D(Step * Index, 0.0);
+		Panel(FBox2D(Corner, Corner + FVector2D(Size, Size)), Index < Filled ? Color : FLinearColor(0.12f, 0.13f, 0.15f));
+	}
+	return At.X + Step * Total;
+}
+
 FVector2D ADelveFightHud::Measure(const FString& Text, float Size) const
 {
 	const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Regular", FMath::Max(6.0f, Size * Ui));
@@ -332,46 +345,61 @@ void ADelveFightHud::DrawActionBar()
 	Panels.Add(Whole);
 
 	// The unit's own numbers, above the buttons.
-	FString Points;
-	for (int32 Index = 0; Index < FMath::Max(Unit->actionPoints, Unit->spec.actionPoints); ++Index)
+	FVector2D At(Corner.X, Corner.Y - StatHeight);
+	const auto Put = [&](const FString& Text)
 	{
-		Points += Index < Unit->actionPoints ? TEXT("\u25CF") : TEXT("\u25CB");
-	}
-	FString Stats = FString::Printf(TEXT("%s     Actions %s     Move %s     Health %.0f/%.0f"), *DelveData::ToString(delve::DisplayName(Unit->spec.id)), *Points,
-		*Meters(Unit->movementLeft), Unit->health, Unit->spec.health);
+		Write(Text, At, 12.0f, TextColor);
+		At.X += Measure(Text, 12.0f).X + 24.0 * Ui;
+	};
+	Put(DelveData::ToString(delve::DisplayName(Unit->spec.id)));
+	Put(TEXT("Actions"));
+	At.X -= 14.0 * Ui;
+	At.X = Pips(At + FVector2D(0.0, 5.0) * Ui, Unit->actionPoints, FMath::Max(Unit->actionPoints, Unit->spec.actionPoints), WarnColor) + 20.0 * Ui;
+	Put(TEXT("Move ") + Meters(Unit->movementLeft));
+	Put(FString::Printf(TEXT("Health %.0f of %.0f"), Unit->health, Unit->spec.health));
 	if (Unit->shield > 0.5)
 	{
-		Stats += FString::Printf(TEXT(" +%.0f shield"), Unit->shield);
+		Put(FString::Printf(TEXT("Shield %.0f"), Unit->shield));
 	}
 	if (!Unit->spec.reactions.empty())
 	{
-		Stats += Unit->reactionReady ? TEXT("     Reaction ready") : TEXT("     Reaction used");
+		Put(Unit->reactionReady ? TEXT("Reaction ready") : TEXT("Reaction used"));
 	}
-	Write(Stats, FVector2D(Corner.X, Corner.Y - StatHeight), 12.0f, TextColor);
 
 	int32 Pointed = INDEX_NONE;
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		const delve::ActionSpec& Action = Unit->spec.actions[static_cast<size_t>(Index)];
-		const FVector2D At = Corner + FVector2D((Size.X + Gap) * Index, 0.0);
-		const FBox2D Area(At, At + Size);
+		const FVector2D Spot = Corner + FVector2D((Size.X + Gap) * Index, 0.0);
+		const FBox2D Area(Spot, Spot + Size);
 		const FString Reason = DelveData::ToString(delve::WhyNotUsable(*Unit, static_cast<size_t>(Index)));
 		const bool bUsable = bReady && Reason.IsEmpty();
 		const bool bMouseHere = Area.IsInside(Mouse);
 		Panel(Area, Fight->GetSelectedIndex() == Index ? ChosenColor : bMouseHere && bUsable ? HotColor : ButtonColor);
 		Pointed = bMouseHere ? Index : Pointed;
 		const TArray<FString> Name = Wrap(DelveData::ToString(delve::DisplayName(Action.id)), 10.0f, static_cast<float>(Size.X - 26.0 * Ui));
-		Write(FString::FromInt(Index + 1), At + FVector2D(6.0, 4.0) * Ui, 10.0f, DimColor);
+		Write(FString::FromInt(Index + 1), Spot + FVector2D(6.0, 4.0) * Ui, 10.0f, DimColor);
 		for (int32 Line = 0; Line < FMath::Min(2, Name.Num()); ++Line)
 		{
-			Write(Name[Line], At + FVector2D(20.0, 4.0 + 16.0 * Line) * Ui, 10.0f, bUsable ? TextColor : DimColor);
+			Write(Name[Line], Spot + FVector2D(20.0, 4.0 + 16.0 * Line) * Ui, 10.0f, bUsable ? TextColor : DimColor);
 		}
-		FString Cost = Action.cost > 0 ? FString::ChrN(Action.cost, TEXT('\u25CF')) : FString(TEXT("Free"));
+		const FLinearColor& CostColor = bUsable ? WarnColor : DimColor;
+		const FVector2D CostSpot = Spot + FVector2D(20.0, 41.0) * Ui;
+		double CostEnd = CostSpot.X;
+		if (Action.cost > 0)
+		{
+			CostEnd = Pips(CostSpot + FVector2D(0.0, 3.0) * Ui, Action.cost, Action.cost, CostColor);
+		}
+		else
+		{
+			Write(TEXT("Free"), CostSpot, 9.0f, CostColor);
+			CostEnd += Measure(TEXT("Free"), 9.0f).X;
+		}
 		if (Action.usesPerFight > 0)
 		{
-			Cost += FString::Printf(TEXT("  %d left"), Action.usesPerFight - Unit->usesSpent[static_cast<size_t>(Index)]);
+			const int32 Left = Action.usesPerFight - Unit->usesSpent[static_cast<size_t>(Index)];
+			Write(FString::Printf(TEXT("%d left"), Left), FVector2D(CostEnd + 10.0 * Ui, CostSpot.Y), 9.0f, CostColor);
 		}
-		Write(Cost, At + FVector2D(20.0, 41.0) * Ui, 9.0f, bUsable ? WarnColor : DimColor);
 		Buttons.Add({Area, Index});
 	}
 	const FVector2D EndCorner = Corner + FVector2D((Size.X + Gap) * Count, 0.0);
