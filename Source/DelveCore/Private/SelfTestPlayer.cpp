@@ -45,7 +45,8 @@ std::vector<ActionSpec> EveryAction()
         MakeAction("rush", ActionKind::Rush, 0.0, 2.0), MakeAction("hide", ActionKind::Hide, 3.0, 0.0),
         MakeAction("suppress", ActionKind::Suppress, 20.0, 0.0), MakeAction("sanctuary", ActionKind::Sanctuary, 0.0, 0.0),
         MakeAction("catalyze", ActionKind::Catalyze, 20.0, 0.0), MakeAction("summon", ActionKind::Summon, 6.0, 0.0),
-        MakeAction("analyze", ActionKind::Analyze, 25.0, 0.0)};
+        MakeAction("analyze", ActionKind::Analyze, 25.0, 0.0), MakeAction("charge", ActionKind::Melee, 1.0, 5.0),
+        MakeAction("nova", ActionKind::Blast, 1.0, 3.0)};
     auto sentry = std::make_shared<UnitSpec>(MakeUnit(0, {}));
     sentry->id = "sentry";
     sentry->isConstruct = true;
@@ -53,6 +54,8 @@ std::vector<ActionSpec> EveryAction()
     for (ActionSpec& action : all)
     {
         action.amount = 0.5;
+        action.charge = action.id == "charge" ? 7.0 : 0.0;
+        action.aroundUser = action.id == "nova";
         action.radius = action.id == "heal" || action.id == "shield" ? 0.0 : 1.5;
         action.rounds = 2;
         action.push = action.kind == ActionKind::Shove ? 2.0 : 0.0;
@@ -87,6 +90,10 @@ void PlayersAreToldTheTruth(TestContext& test)
         for (int turn = 0; turn < 60 && WinningTeam(state) == kNoTeam; ++turn)
         {
             const int id = StartNextTurn(state, events);
+            if (id == kNoCreature)
+            {
+                break; // the last one fell as its turn began
+            }
             if (FindUnit(state, id)->team == kEnemyTeam)
             {
                 TakeAiTurn(state, id, preview, events);

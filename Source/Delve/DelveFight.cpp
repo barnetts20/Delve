@@ -98,7 +98,6 @@ ADelveFight::ADelveFight()
 	ShapeMaterial = Material.Object;
 
 	Party = {TEXT("defender"), TEXT("specialist"), TEXT("elementalist"), TEXT("doctor")};
-	EnemyGroup = TEXT("Raiders");
 }
 
 void ADelveFight::BeginPlay()
@@ -109,7 +108,7 @@ void ADelveFight::BeginPlay()
 	{
 		LightRoom();
 	}
-	NewFight();
+	NewRun();
 	UpdateCamera(0.0f);
 }
 
@@ -158,6 +157,16 @@ bool ADelveFight::LoadData()
 		return false;
 	}
 	Catalog = MoveTemp(Loaded);
+	if (!DelveData::LoadText(TEXT("Data/cards.json"), Text, FileError))
+	{
+		Fail(FileError);
+		return false;
+	}
+	if (!delve::LoadCards(Text, "Data/cards.json", Catalog, Cards, Error))
+	{
+		Fail(DelveData::ToString(Error));
+		return false;
+	}
 	return true;
 }
 
@@ -176,7 +185,7 @@ bool ADelveFight::PickUnits(const TArray<FString>& Names, std::vector<delve::Uni
 	return true;
 }
 
-void ADelveFight::NewFight()
+void ADelveFight::ResetView()
 {
 	ClearShapes();
 	RoundTimes.Reset();
@@ -189,31 +198,20 @@ void ADelveFight::NewFight()
 	SelectedAction = INDEX_NONE;
 	bPlacing = false;
 	bPlayerActs = false;
+	bRestored = false;
+	bWon = false;
 	ActiveUnit = delve::kNoCreature;
-	Problem.Reset();
+}
 
-	// Loaded again for every fight, so changed numbers count from the next one.
+void ADelveFight::NewRun()
+{
+	ResetView();
+	Problem.Reset();
+	FightNumber = 0;
+
+	// Loaded again for every run, so changed numbers count from the next one.
 	if (!LoadData())
 	{
-		return;
-	}
-
-	TArray<FString> EnemyNames;
-	TArray<FString> GroupNames;
-	for (const delve::EnemyGroup& Group : Catalog.enemyGroups)
-	{
-		GroupNames.Add(DelveData::ToString(Group.name));
-		if (GroupNames.Last().Equals(EnemyGroup, ESearchCase::IgnoreCase))
-		{
-			for (const std::string& Name : Group.units)
-			{
-				EnemyNames.Add(DelveData::ToString(Name));
-			}
-		}
-	}
-	if (EnemyNames.IsEmpty())
-	{
-		Fail(FString::Printf(TEXT("No enemy group called \"%s\". There is %s."), *EnemyGroup, *FString::Join(GroupNames, TEXT(", "))));
 		return;
 	}
 	if (Party.IsEmpty())
@@ -221,16 +219,60 @@ void ADelveFight::NewFight()
 		Fail(TEXT("The party is empty"));
 		return;
 	}
-	std::vector<delve::UnitSpec> PartySpecs;
-	std::vector<delve::UnitSpec> EnemySpecs;
-	if (!PickUnits(Party, PartySpecs) || !PickUnits(EnemyNames, EnemySpecs))
+	std::vector<delve::UnitSpec> Members;
+	if (!PickUnits(Party, Members))
 	{
 		return;
 	}
+	for (delve::UnitSpec& Member : Members)
+	{
+		if (bUseCards)
+		{
+			delve::GiveStarterDeck(Member, Cards);
+		}
+	}
 
-	const uint64 FightSeed = static_cast<uint64>(FMath::Max(0, Seed));
-	State = delve::StartCombat(delve::BuildRandomArena(FightSeed), PartySpecs, EnemySpecs, Aim, FightSeed);
-	AiPreview.Emplace(FightSeed, delve::StreamId::Preview);
+	delve::DelveSettings Settings;
+	Settings.restoreEvery = RestoreEvery;
+	Settings.growthPerFight = GrowthPerFight;
+	RunGroups.Reset();
+	TArray<FString> GroupNames;
+	for (const delve::EnemyGroup& Group : Catalog.enemyGroups)
+	{
+		const FString Name = DelveData::ToString(Group.name);
+		GroupNames.Add(Name);
+		if (!EnemyGroup.IsEmpty() && !Name.Equals(EnemyGroup, ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+		TArray<FString> UnitNames;
+		for (const std::string& Unit : Group.units)
+		{
+			UnitNames.Add(DelveData::ToString(Unit));
+		}
+		if (!PickUnits(UnitNames, Settings.enemyGroups.emplace_back()))
+		{
+			return;
+		}
+		RunGroups.Add(Name);
+	}
+	if (RunGroups.IsEmpty())
+	{
+		Fail(FString::Printf(TEXT("No enemy group called \"%s\". There is %s."), *EnemyGroup, *FString::Join(GroupNames, TEXT(", "))));
+		return;
+	}
+	Run = delve::StartRun(Members, Settings, Aim, static_cast<uint64>(FMath::Max(0, Seed)));
+	NextFight();
+}
+
+void ADelveFight::NextFight()
+{
+	ResetView();
+	delve::RunFight Fight = delve::NextFight(Run);
+	State = MoveTemp(Fight.state);
+	EnemyName = RunGroups[static_cast<int32>(Fight.enemyGroup)];
+	++FightNumber;
+	AiPreview.Emplace(Fight.seed, delve::StreamId::Preview);
 	Playback.Reset(State);
 	BuildRoom();
 	BuildUnits();
@@ -239,7 +281,7 @@ void ADelveFight::NewFight()
 	CameraGoal.Reset();
 	CameraYaw = 0.0;
 	Phase = EDelveFightPhase::Playing;
-	UE_LOG(LogDelveFight, Log, TEXT("New fight against %s, seed %d"), *EnemyGroup, Seed);
+	UE_LOG(LogDelveFight, Log, TEXT("Fight %d against %s, seed %d"), FightNumber, *EnemyName, Seed);
 }
 
 // The course of a fight
@@ -338,7 +380,7 @@ void ADelveFight::ContinueFight()
 	{
 		delve::TakeAiTurn(State, ActiveUnit, AiPreview.GetValue(), Events);
 	}
-	Playback.Play(Events);
+	Playback.Play(State, Events);
 }
 
 /** Also runs after every action, since each one can change where the unit can go. */
@@ -386,7 +428,7 @@ void ADelveFight::AfterPlayerChoice(const delve::CombatEvents& Events)
 	Forecast.Reset();
 	Hover = {};
 	bPlacing = false;
-	Playback.Play(Events);
+	Playback.Play(State, Events);
 }
 
 void ADelveFight::EndPlayerTurn()
@@ -400,14 +442,12 @@ void ADelveFight::EndPlayerTurn()
 
 void ADelveFight::FinishFight()
 {
-	const bool bWon = delve::WinningTeam(State) == delve::kPartyTeam;
+	bWon = delve::WinningTeam(State) == delve::kPartyTeam;
 	SaveRoundTimes(bWon ? TEXT("won") : TEXT("lost"));
-	if (bWon)
-	{
-		delve::CombatEvents Events;
-		delve::EndCombat(State, Events); // everyone gets back up
-		Playback.Play(Events);
-	}
+	delve::CombatEvents Events;
+	delve::FinishFight(Run, State, Events); // after a win, everyone gets back up
+	bRestored = bWon && RestoreEvery > 0 && Run.fightsWon % RestoreEvery == 0;
+	Playback.Play(State, Events);
 	SelectedAction = INDEX_NONE;
 	bPlayerActs = false;
 	Phase = EDelveFightPhase::Over;
@@ -415,16 +455,21 @@ void ADelveFight::FinishFight()
 
 void ADelveFight::SaveRoundTimes(const TCHAR* Result) const
 {
-	const FString Path = FPaths::ProjectSavedDir() / TEXT("Delve/rounds.csv");
+	const FString Path = FPaths::ProjectSavedDir() / TEXT("Delve/run-rounds.csv");
+	int32 CardsPlayed = 0;
+	for (const delve::Unit& Unit : State.units)
+	{
+		CardsPlayed += static_cast<int32>(delve::SpentCards(Unit).size() - Unit.spec.spentCards.size());
+	}
 	FString Lines;
 	if (!IFileManager::Get().FileExists(*Path))
 	{
-		Lines += TEXT("time,enemies,party,seed,result,round,player seconds,playback seconds,player turns\n");
+		Lines += TEXT("time,seed,fight,enemies,party,result,round,player seconds,playback seconds,player turns,cards played this fight\n");
 	}
 	for (const FDelveRoundTime& Round : RoundTimes)
 	{
-		Lines += FString::Printf(TEXT("%s,%s,%s,%d,%s,%d,%.1f,%.1f,%d\n"), *FDateTime::Now().ToString(), *EnemyGroup,
-			*FString::Join(Party, TEXT(" ")), Seed, Result, Round.Round, Round.PlayerSeconds, Round.PlaybackSeconds, Round.PlayerTurns);
+		Lines += FString::Printf(TEXT("%s,%d,%d,%s,%s,%s,%d,%.1f,%.1f,%d,%d\n"), *FDateTime::Now().ToString(), Seed, FightNumber, *EnemyName,
+			*FString::Join(Party, TEXT(" ")), Result, Round.Round, Round.PlayerSeconds, Round.PlaybackSeconds, Round.PlayerTurns, CardsPlayed);
 		UE_LOG(LogDelveFight, Log, TEXT("Round %d took %.0f s: %.0f s of choices, %.0f s of playback"), Round.Round, Round.Total(),
 			Round.PlayerSeconds, Round.PlaybackSeconds);
 	}
@@ -436,6 +481,20 @@ void ADelveFight::SaveRoundTimes(const TCHAR* Result) const
 const delve::Unit* ADelveFight::GetPlayerUnit() const
 {
 	return bPlayerActs ? delve::FindUnit(State, ActiveUnit) : nullptr;
+}
+
+TArray<int32> ADelveFight::GetVisibleActions(const delve::Unit& Unit) const
+{
+	TArray<int32> Visible;
+	for (int32 Index = 0; Index < static_cast<int32>(Unit.spec.actions.size()); ++Index)
+	{
+		const bool bPlayed = Unit.spec.actions[static_cast<size_t>(Index)].deckSlot >= 0 && Unit.usesSpent[static_cast<size_t>(Index)] > 0;
+		if (!bPlayed)
+		{
+			Visible.Add(Index);
+		}
+	}
+	return Visible;
 }
 
 const delve::ActionSpec* ADelveFight::GetSelectedAction() const
@@ -609,11 +668,17 @@ void ADelveFight::HandleKeys(ADelveFightHud* Hud)
 		Hud->ToggleHelp();
 	}
 
-	// During a fight these need Shift, so a slip doesn't throw the fight away.
+	// During a fight these need Shift, so a slip doesn't throw the run away.
 	const bool bIsFighting = Phase == EDelveFightPhase::Playing || Phase == EDelveFightPhase::Player;
-	if (!bIsFighting || Player->IsInputKeyDown(EKeys::LeftShift) || Player->IsInputKeyDown(EKeys::RightShift))
+	const bool bShift = Player->IsInputKeyDown(EKeys::LeftShift) || Player->IsInputKeyDown(EKeys::RightShift);
+	const bool bNext = Player->WasInputKeyJustPressed(EKeys::N);
+	if (Phase == EDelveFightPhase::Over && bWon && bNext && !bShift)
 	{
-		const bool bNext = Player->WasInputKeyJustPressed(EKeys::N);
+		NextFight();
+		return;
+	}
+	if (!bIsFighting || bShift)
+	{
 		const bool bGroup = Player->WasInputKeyJustPressed(EKeys::G);
 		const bool bRestart = Player->WasInputKeyJustPressed(EKeys::R);
 		if (bNext || bGroup || bRestart)
@@ -623,16 +688,17 @@ void ADelveFight::HandleKeys(ADelveFightHud* Hud)
 				SaveRoundTimes(TEXT("left"));
 			}
 			Seed += bNext ? 1 : 0;
-			if (bGroup && !Catalog.enemyGroups.empty())
+			if (bGroup)
 			{
-				size_t Index = 0;
-				while (Index < Catalog.enemyGroups.size() && !DelveData::ToString(Catalog.enemyGroups[Index].name).Equals(EnemyGroup, ESearchCase::IgnoreCase))
+				// Each group in turn, then back to a random one each fight.
+				TArray<FString> Names = {FString()};
+				for (const delve::EnemyGroup& Group : Catalog.enemyGroups)
 				{
-					++Index;
+					Names.Add(DelveData::ToString(Group.name));
 				}
-				EnemyGroup = DelveData::ToString(Catalog.enemyGroups[(Index + 1) % Catalog.enemyGroups.size()].name);
+				EnemyGroup = Names[(FMath::Max(0, Names.Find(EnemyGroup)) + 1) % Names.Num()];
 			}
-			NewFight();
+			NewRun();
 			return;
 		}
 	}
@@ -647,7 +713,11 @@ void ADelveFight::HandleKeys(ADelveFightHud* Hud)
 	{
 		if (Player->WasInputKeyJustPressed(Numbers[Index]))
 		{
-			SelectAction(Index);
+			const TArray<int32> Visible = GetVisibleActions(*GetPlayerUnit());
+			if (Visible.IsValidIndex(Index))
+			{
+				SelectAction(Visible[Index]);
+			}
 			return;
 		}
 	}

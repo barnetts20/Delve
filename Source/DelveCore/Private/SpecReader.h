@@ -146,5 +146,13 @@ inline constexpr std::initializer_list<std::pair<std::string_view, DamageType>> 
     {"heat", DamageType::Heat}, {"cold", DamageType::Cold}, {"electric", DamageType::Electric}, {"caustic", DamageType::Caustic},
     {"poison", DamageType::Poison}, {"psychic", DamageType::Psychic}, {"holy", DamageType::Holy}};
 
+inline constexpr std::initializer_list<std::pair<std::string_view, Stat>> kStats{{"strength", Stat::Strength}, {"agility", Stat::Agility},
+    {"perception", Stat::Perception}, {"toughness", Stat::Toughness}, {"intellect", Stat::Intellect}, {"presence", Stat::Presence}};
+
+// Scales, then adds to, one of an action's numbers. Returns false for an unknown name.
+bool ChangeAction(ActionSpec& action, std::string_view field, double scale, double add);
+
+void ReadNames(ObjectReader& reader, std::string_view name, std::vector<std::string>& out, bool canRepeat = false);
+
 bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out, std::string& error, bool isNamed = true);
 }

@@ -3,7 +3,9 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 
+#include "DelveCore/Cards.h"
 #include "DelveCore/Combat.h"
+#include "DelveCore/DelveRun.h"
 #include "DelveCore/PlayerTurn.h"
 #include "DelveCore/RandomStream.h"
 #include "DelveCore/Units.h"
@@ -86,7 +88,8 @@ struct FDelveRoundTime
 };
 
 /**
- * A complete fight against the AI. Place one in any level and press Play: it takes over the camera and the mouse.
+ * A whole run of fights against the AI. Place one in any level and press Play: it takes over the camera and the mouse.
+ * Wounds and spent cards carry over from fight to fight until the next restoration.
  * The rules live in DelveCore. This actor only asks them questions, passes on the player's choices and shows the result.
  */
 UCLASS()
@@ -105,11 +108,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Delve")
 	TArray<FString> Party;
 
-	/** A group from Data/units.json: Raiders, Guards, Machines, Beasts or Undead. */
+	/** A group from Data/units.json: Raiders, Guards, Machines, Beasts or Undead. Leave empty for a random one each fight. */
 	UPROPERTY(EditAnywhere, Category = "Delve")
 	FString EnemyGroup;
 
-	/** Decides the room and every roll. The same seed and the same choices give the same fight. */
+	/** Starter decks from Data/cards.json, for the subclasses that have one. */
+	UPROPERTY(EditAnywhere, Category = "Delve")
+	bool bUseCards = true;
+
+	/** Wins between restorations of health and cards. 0 for never. */
+	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "0"))
+	int32 RestoreEvery = 6;
+
+	/** How much stronger the enemies get after every win. 0.05 is 5%. */
+	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "0", ClampMax = "1"))
+	float GrowthPerFight = 0.05f;
+
+	/** Decides the rooms, the cards and every roll. The same seed and the same choices give the same run. */
 	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "0"))
 	int32 Seed = 1;
 
@@ -128,6 +143,14 @@ public:
 	EDelveFightPhase GetPhase() const { return Phase; }
 	const FString& GetProblem() const { return Problem; }
 	const delve::CombatState& GetState() const { return State; }
+	const FString& GetEnemyName() const { return EnemyName; }
+	int32 GetFightNumber() const { return FightNumber; }
+	int32 GetFightsUntilRestored() const { return delve::FightsUntilRestored(Run); }
+	bool WasRestored() const { return bRestored; }
+	bool WasWon() const { return bWon; }
+
+	/** Indexes of the actions the player can see: the kit first, then the cards still in hand. */
+	TArray<int32> GetVisibleActions(const delve::Unit& Unit) const;
 	const FDelvePlayback& GetPlayback() const { return Playback; }
 	const delve::Unit* GetPlayerUnit() const;
 	const delve::ActionSpec* GetSelectedAction() const;
@@ -143,7 +166,9 @@ public:
 	void EndPlayerTurn();
 
 private:
-	void NewFight();
+	void NewRun();
+	void NextFight();
+	void ResetView();
 	bool LoadData();
 	bool PickUnits(const TArray<FString>& Names, std::vector<delve::UnitSpec>& Out);
 	void Fail(const FString& Message);
@@ -220,6 +245,13 @@ private:
 
 	delve::AimTuning Aim;
 	delve::UnitCatalog Catalog;
+	delve::CardCatalog Cards;
+	delve::DelveRun Run;
+	TArray<FString> RunGroups;
+	FString EnemyName;
+	int32 FightNumber = 0;
+	bool bRestored = false;
+	bool bWon = false;
 	delve::CombatState State;
 	TOptional<delve::RandomStream> AiPreview;
 	FDelvePlayback Playback;

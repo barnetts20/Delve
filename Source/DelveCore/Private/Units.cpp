@@ -85,6 +85,8 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     reader.Number("alsoEmpowers", out.alsoEmpowers, 0.0, 1000.0, false);
     reader.Flag("needsCover", out.needsCover);
     reader.Flag("drawsFire", out.drawsFire);
+    reader.Flag("aroundUser", out.aroundUser);
+    reader.Number("charge", out.charge, 0.0, 30.0, false);
     reader.Whole("cooldown", out.cooldown, 1, 20, false);
     if (out.kind == ActionKind::Summon)
     {
@@ -93,9 +95,7 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     return reader.Finish();
 }
 
-namespace
-{
-void ReadNames(ObjectReader& reader, std::string_view name, std::vector<std::string>& out, bool canRepeat = false)
+void ReadNames(ObjectReader& reader, std::string_view name, std::vector<std::string>& out, bool canRepeat)
 {
     if (const JsonValue* list = reader.Optional(name, JsonValue::Type::Array, "a list"))
     {
@@ -114,6 +114,8 @@ void ReadNames(ObjectReader& reader, std::string_view name, std::vector<std::str
     }
 }
 
+namespace
+{
 bool ReadReaction(ObjectReader& owner, std::string_view source, std::optional<ReactionSpec>& out, std::string& error)
 {
     const JsonValue* reaction = owner.Optional("reaction", JsonValue::Type::Object, "an object");
@@ -163,6 +165,7 @@ bool ReadItem(const JsonValue& value, std::string_view source, ItemSpec& out, st
     }
     reader.Flag("twoHanded", out.twoHanded);
     reader.Text("proficiency", out.proficiency);
+    ReadNames(reader, "tags", out.tags);
     reader.Number("armor", out.armor, 0.0, 1000.0, false);
     reader.Number("carriedShieldHealth", out.carriedShieldHealth, 0.0, 100000.0, false);
     reader.Number("moveMeters", out.moveMeters, -10.0, 10.0, false);
@@ -178,6 +181,20 @@ bool ReadItem(const JsonValue& value, std::string_view source, ItemSpec& out, st
             return false;
         }
         out.action.id = out.id;
+        // The words every weapon answers to, so the data doesn't have to repeat them.
+        const bool isWeapon = out.slot == kMainHand || out.slot == kOffHand || out.slot == "secondary";
+        if (isWeapon && (out.action.kind == ActionKind::Melee || out.action.kind == ActionKind::Projectile))
+        {
+            out.tags.push_back(out.action.kind == ActionKind::Melee ? "melee weapon" : "ranged weapon");
+        }
+    }
+    if (out.twoHanded)
+    {
+        out.tags.push_back("two-handed weapon");
+    }
+    if (out.slot == "gadget")
+    {
+        out.tags.push_back("gadget");
     }
     if (const JsonValue* extras = reader.Optional("extraActions", JsonValue::Type::Array, "a list"))
     {
@@ -244,6 +261,21 @@ bool ReadUnit(const JsonValue& value, std::string_view source, const UnitCatalog
     reader.Number("health", out.health, 1.0, 100000.0, true);
     reader.Number("moveMeters", out.moveMeters, 0.0, 30.0, true);
     reader.Number("perception", out.perception, 0.0, 100.0, true);
+    if (const JsonValue* stats = reader.Optional("stats", JsonValue::Type::Object, "an object"))
+    {
+        ObjectReader inner(*stats, source, error);
+        for (const auto& [name, stat] : kStats)
+        {
+            if (stat != Stat::Perception) // it has a field of its own, because aiming needs it
+            {
+                inner.Number(name, out.stats[static_cast<std::size_t>(stat)], 0.0, 100.0, false);
+            }
+        }
+        if (!inner.Finish())
+        {
+            return false;
+        }
+    }
     reader.Number("initiative", out.initiative, 0.0, 100.0, true);
     reader.Whole("actionPoints", out.actionPoints, 1, 10, true);
     reader.Number("armor", out.armor, 0.0, 1000.0, false);
@@ -293,6 +325,11 @@ bool ReadUnit(const JsonValue& value, std::string_view source, const UnitCatalog
     }
     return reader.Finish();
 }
+}
+
+double StatOf(const UnitSpec& unit, Stat stat)
+{
+    return stat == Stat::Perception ? unit.perception : unit.stats[static_cast<std::size_t>(stat)];
 }
 
 const ItemSpec* UnitCatalog::FindItem(std::string_view id) const

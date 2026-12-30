@@ -294,6 +294,7 @@ std::vector<SelfTestResult> RunSelfTests()
     AddCombatTests(entries);
     AddMilestoneTests(entries);
     AddPlayerTests(entries);
+    AddCardTests(entries);
 
     std::vector<SelfTestResult> results;
     for (const SelfTestEntry& entry : entries)

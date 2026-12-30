@@ -57,13 +57,21 @@ void FDelvePlayback::Reset(const delve::CombatState& State)
 			const int32 Number = ++Counted.FindOrAdd(Shown.Name);
 			Shown.Name += FString::Printf(TEXT(" %d"), Number);
 		}
-		TArray<FString>& Names = ActionNames.Add(Unit.id);
-		for (const delve::ActionSpec& Action : Unit.spec.actions)
+	}
+	LearnActionNames(State);
+	SyncTo(State);
+}
+
+void FDelvePlayback::LearnActionNames(const delve::CombatState& State)
+{
+	for (const delve::Unit& Unit : State.units)
+	{
+		TArray<FString>& Names = ActionNames.FindOrAdd(Unit.id);
+		while (Names.Num() < static_cast<int32>(Unit.spec.actions.size()))
 		{
-			Names.Add(DelveData::ToString(delve::DisplayName(Action.id)));
+			Names.Add(DelveData::ToString(delve::DisplayName(Unit.spec.actions[static_cast<size_t>(Names.Num())].id)));
 		}
 	}
-	SyncTo(State);
 }
 
 void FDelvePlayback::SyncTo(const delve::CombatState& State)
@@ -86,8 +94,9 @@ void FDelvePlayback::SyncTo(const delve::CombatState& State)
 	}
 }
 
-void FDelvePlayback::Play(const delve::CombatEvents& Events)
+void FDelvePlayback::Play(const delve::CombatState& State, const delve::CombatEvents& Events)
 {
+	LearnActionNames(State);
 	if (!IsBusy())
 	{
 		Queue.Reset();
@@ -219,6 +228,18 @@ void FDelvePlayback::Begin(const CombatEvent& Event)
 			VolleySize += Queue[Index2].type == CombatEventType::ShotFired ? 1 : 0;
 		}
 		Duration = 0.2;
+		break;
+	}
+	case CombatEventType::CardDrawn:
+	{
+		const TArray<FString>* Names = ActionNames.Find(Event.targetId);
+		const int32 Index = static_cast<int32>(Event.amount);
+		if (Names != nullptr && Names->IsValidIndex(Index))
+		{
+			AddLog(FString::Printf(TEXT("   %s draws %s"), *TargetName, *(*Names)[Index]));
+			AddText(Event.targetId, TEXT("Draws ") + (*Names)[Index], StatusColor);
+		}
+		Duration = 0.25;
 		break;
 	}
 	case CombatEventType::Moved:

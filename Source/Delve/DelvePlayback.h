@@ -55,7 +55,8 @@ class FDelvePlayback
 {
 public:
 	void Reset(const delve::CombatState& State);
-	void Play(const delve::CombatEvents& Events);
+	/** The state is only read for the names of actions, since cards add new ones during a fight. */
+	void Play(const delve::CombatState& State, const delve::CombatEvents& Events);
 	void Tick(double DeltaSeconds);
 
 	/** Matches everything shown to the rules. Call when playback is done, to catch what events don't mention. */
@@ -80,6 +81,7 @@ private:
 	void Advance(const delve::CombatEvent& Event, double Share);
 	void AddText(int32 UnitId, const FString& Text, const FLinearColor& Color);
 	void AddLog(const FString& Line);
+	void LearnActionNames(const delve::CombatState& State);
 
 	TArray<delve::CombatEvent> Queue;
 	int32 Next = 0;

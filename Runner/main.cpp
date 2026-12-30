@@ -1,6 +1,7 @@
 #include "DelveCore/AimPreview.h"
 #include "DelveCore/AimTuning.h"
 #include "DelveCore/AutoFight.h"
+#include "DelveCore/Cards.h"
 #include "DelveCore/Milestones.h"
 #include "DelveCore/SelfTest.h"
 #include "DelveCore/TestRoom.h"
@@ -279,6 +280,7 @@ struct DelveSummary
     int medianWon = 0;
     int bestWon = 0;
     double roundsPerFight = 0.0;
+    double cardsPerFight = 0.0;
     std::vector<delve::UnitReport> party; // averages per fight
 };
 
@@ -316,6 +318,7 @@ DelveSummary RunManyDelves(int count, const TestFight& fight, const delve::Delve
         won.push_back(report.fightsWon);
         fights += report.fightsWon + (report.fightsWon < settings.fightLimit ? 1 : 0); // the last one was lost
         rounds += report.rounds;
+        summary.cardsPerFight += report.cardsPlayed;
         summary.averageWon += static_cast<double>(report.fightsWon) / count;
         for (std::size_t u = 0; u < report.party.size(); ++u)
         {
@@ -331,6 +334,7 @@ DelveSummary RunManyDelves(int count, const TestFight& fight, const delve::Delve
     summary.medianWon = won[won.size() / 2];
     summary.bestWon = won.back();
     summary.roundsPerFight = rounds / fights;
+    summary.cardsPerFight /= fights;
     for (delve::UnitReport& unit : summary.party)
     {
         unit.damageDealt /= fights;
@@ -364,8 +368,24 @@ bool LoadDelve(const std::string& partyList, TestFight& fight, delve::DelveSetti
     return !settings.enemyGroups.empty();
 }
 
+bool LoadAllCards(const delve::UnitCatalog& units, delve::CardCatalog& out)
+{
+    std::string contents;
+    std::string error;
+    if (!ReadDataFile("cards.json", contents))
+    {
+        return false;
+    }
+    if (!delve::LoadCards(contents, "Data/cards.json", units, out, error))
+    {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return false;
+    }
+    return true;
+}
+
 // How deep one party gets when fights keep coming.
-int RunDelves(int count, const std::string& partyList)
+int RunDelves(int count, const std::string& partyList, bool withCards)
 {
     TestFight fight;
     delve::DelveSettings settings;
@@ -373,8 +393,18 @@ int RunDelves(int count, const std::string& partyList)
     {
         return 1;
     }
+    delve::CardCatalog cards;
+    if (withCards && !LoadAllCards(fight.catalog, cards))
+    {
+        return 1;
+    }
+    for (delve::UnitSpec& member : fight.party)
+    {
+        delve::GiveStarterDeck(member, cards);
+    }
     const DelveSummary summary = RunManyDelves(count, fight, settings);
     std::printf("Fights won   average %.1f, median %d, best %d\n", summary.averageWon, summary.medianWon, summary.bestWon);
+    std::printf("Cards        %.1f played per fight\n", summary.cardsPerFight);
     std::printf("Rounds       %.1f per fight\n\n%-14s %8s %8s %10s %8s\n", summary.roundsPerFight, "Per fight", "dealt", "taken", "prevented", "healed");
     for (const delve::UnitReport& unit : summary.party)
     {
@@ -417,6 +447,41 @@ int RunRoster(int count)
                 summary.roundsPerFight, unit.damageDealt, unit.damageTaken, unit.damagePrevented, unit.healingDone);
             std::fflush(stdout);
         }
+    }
+    return 0;
+}
+
+// What each card adds, from delves in which one party member has a deck of nothing else.
+int RunCards(int count, const std::string& only)
+{
+    TestFight fight;
+    delve::DelveSettings settings;
+    delve::CardCatalog cards;
+    if (count < 1 || !LoadDelve("", fight, settings) || !LoadAllCards(fight.catalog, cards))
+    {
+        return 1;
+    }
+    const DelveSummary without = RunManyDelves(count, fight, settings);
+    std::printf("Without cards the party wins %.1f fights.\n\n%-14s %-18s %8s %8s\n", without.averageWon, "Deck", "Card", "gain", "played");
+    for (delve::UnitSpec& member : fight.party)
+    {
+        const std::shared_ptr<const delve::DeckSpec> deck = cards.FindDeck(member.id);
+        for (std::size_t i = 0; deck != nullptr && i < deck->cards.size(); ++i)
+        {
+            if ((i > 0 && deck->cards[i] == deck->cards[i - 1]) || (!only.empty() && only.find(deck->cards[i]->id) == std::string::npos))
+            {
+                continue; // copies are next to each other
+            }
+            delve::DeckSpec single;
+            single.unit = member.id;
+            single.cards.assign(static_cast<std::size_t>(delve::kDeckSize), deck->cards[i]);
+            member.deck = std::make_shared<const delve::DeckSpec>(std::move(single));
+            const DelveSummary summary = RunManyDelves(count, fight, settings);
+            std::printf("%-14s %-18s %+8.1f %8.1f\n", member.id.c_str(), deck->cards[i]->id.c_str(), summary.averageWon - without.averageWon,
+                summary.cardsPerFight);
+            std::fflush(stdout);
+        }
+        member.deck = nullptr;
     }
     return 0;
 }
@@ -669,7 +734,13 @@ int main(int argc, char** argv)
     }
     if (command == "delves")
     {
-        return RunDelves(argc > 2 ? std::atoi(argv[2]) : 50, argc > 3 ? argv[3] : "");
+        const std::string party = argc > 3 ? argv[3] : "";
+        const bool withCards = std::string(argv[argc - 1]) == "cards";
+        return RunDelves(argc > 2 ? std::atoi(argv[2]) : 50, party == "cards" ? "" : party, withCards);
+    }
+    if (command == "cards")
+    {
+        return RunCards(argc > 2 ? std::atoi(argv[2]) : 40, argc > 3 ? argv[3] : "");
     }
     if (command == "roster")
     {
@@ -698,8 +769,11 @@ int main(int argc, char** argv)
                 "  fights [count] [party] [enemies]\n"
                 "                  play many automated fights and print averages; each side is a\n"
                 "                  list such as defender,specialist,elementalist,doctor\n"
-                "  delves [count] [party]\n"
-                "                  how many fights in a row a party wins as enemies get stronger\n"
+                "  delves [count] [party] [cards]\n"
+                "                  how many fights in a row a party wins as enemies get stronger,\n"
+                "                  with starter decks or without\n"
+                "  cards [count] [cards]\n"
+                "                  what each starter card adds, in a deck of nothing else\n"
                 "  roster [count]  the same for every subclass, each in the slot it is meant for\n"
                 "  milestones [count] [subclasses] [milestones] [small]\n"
                 "                  what each milestone adds to how far the party gets, against\n"

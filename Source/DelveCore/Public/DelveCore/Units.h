@@ -73,6 +73,7 @@ struct ReactionSpec
     double range = 0.0;
 };
 
+struct DeckSpec;
 struct UnitSpec;
 
 struct ActionSpec
@@ -94,7 +95,8 @@ struct ActionSpec
     double coneScale = 1.0; // multiplies the aim cone from Perception
     double push = 0.0;      // meters
     double amount = 0.0;    // what it gives: health, shield points, meters of movement or extra damage.
-                            // For HelpUp it is a share of health, for Hide a multiplier, for Sanctuary a reduction.
+                            // For HelpUp it is a share of health, for Hide a multiplier, for Sanctuary a reduction,
+                            // and for Challenge a shield for the user.
     double radius = 0.0;    // size of the area, or half the width of a raised wall
     int rounds = 0;         // how long a hazard lasts
     double arcDegrees = 0.0;   // melee: hits everyone within reach in this arc, allies too
@@ -117,6 +119,10 @@ struct ActionSpec
     double alsoEmpowers = 0.0; // for Heal and Shield: extra damage on the ally's next attack
     bool needsCover = false;   // for Hide
     bool drawsFire = false;    // for Suppress: also challenges everyone it hits
+    bool aroundUser = false;   // for Blast: centered on the user, who isn't hurt by it
+    double charge = 0.0;       // for Melee: meters the user can run to reach the target, on top of its movement
+    int deckSlot = -1;         // for cards: which one of the deck this is
+    std::string blocked;       // why it can't be used at all, such as a card without its weapon
     std::string summons;
     std::shared_ptr<const UnitSpec> summonSpec; // filled in when the units are loaded
 };
@@ -160,6 +166,17 @@ enum class PassiveKind
     Overchannel       // the first cantrip each turn does this much more, and costs 2% of maximum health
 };
 
+enum class Stat
+{
+    Strength,
+    Agility,
+    Perception,
+    Toughness,
+    Intellect,
+    Presence,
+    Count
+};
+
 struct PassiveSpec
 {
     PassiveKind kind = PassiveKind::KillStack;
@@ -174,6 +191,7 @@ struct ItemSpec
     std::string alternateSlot; // used when the unit doesn't have the first one
     bool twoHanded = false;    // leaves no room in the off hand
     std::string proficiency; // what the user has to know to equip it
+    std::vector<std::string> tags; // what cards can ask for, along with the id and proficiency
     bool hasAction = false;
     ActionSpec action; // has the item's id
     std::vector<ActionSpec> extraActions;
@@ -204,6 +222,8 @@ struct UnitSpec
     double health = 1.0;
     double moveMeters = 6.0;
     double perception = 10.0;
+    std::array<double, static_cast<std::size_t>(Stat::Count)> stats{10.0, 10.0, 10.0, 10.0, 10.0, 10.0}; // Perception is above
+    int level = 1;
     double initiative = 0.0;
     int actionPoints = 3;
     double armor = 0.0;               // taken off every hit
@@ -216,7 +236,11 @@ struct UnitSpec
     std::vector<ReactionSpec> reactions; // from class and gear; only one can be used each round
     std::vector<ActionSpec> actions;
     std::vector<PassiveSpec> passives;
+    std::shared_ptr<const DeckSpec> deck; // null without cards
+    std::vector<int> spentCards;          // slots of the deck that are gone until it is restored
 };
+
+DELVECORE_API double StatOf(const UnitSpec& unit, Stat stat);
 
 inline constexpr const char* kMainHand = "mainHand";
 inline constexpr const char* kOffHand = "offHand";

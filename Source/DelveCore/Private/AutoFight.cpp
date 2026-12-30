@@ -7,54 +7,6 @@
 
 namespace delve
 {
-Arena BuildRandomArena(std::uint64_t seed)
-{
-    constexpr double kLength = 24.0;
-    constexpr double kWidth = 16.0;
-    constexpr int kCoverPieces = 9;
-
-    Arena arena;
-    arena.bounds = {0.0, 0.0, kLength, kWidth};
-    arena.obstacles.push_back({100, {kLength * 0.5, kWidth * 0.5, -0.1}, {kLength * 0.5, kWidth * 0.5, 0.1}});
-    arena.obstacles.push_back({101, {-0.1, kWidth * 0.5, 1.5}, {0.1, kWidth * 0.5, 1.5}});
-    arena.obstacles.push_back({102, {kLength + 0.1, kWidth * 0.5, 1.5}, {0.1, kWidth * 0.5, 1.5}});
-    arena.obstacles.push_back({103, {kLength * 0.5, -0.1, 1.5}, {kLength * 0.5, 0.1, 1.5}});
-    arena.obstacles.push_back({104, {kLength * 0.5, kWidth + 0.1, 1.5}, {kLength * 0.5, 0.1, 1.5}});
-
-    RandomStream random(seed, StreamId::Floor);
-    std::vector<Vec3> centers;
-    for (int attempt = 0; attempt < 200 && static_cast<int>(centers.size()) < kCoverPieces; ++attempt)
-    {
-        const Vec3 center{5.0 + random.NextUnit() * (kLength - 10.0), 1.5 + random.NextUnit() * (kWidth - 3.0), 0.0};
-        const double yaw = std::floor(random.NextUnit() * 4.0) * 45.0;
-        const double kind = random.NextUnit();
-        if (std::any_of(centers.begin(), centers.end(), [&center](const Vec3& other) { return Length(other - center) < 2.8; }))
-        {
-            continue;
-        }
-        Vec3 half{0.15, 0.9, 0.5}; // waist-high wall
-        if (kind > 0.75)
-        {
-            half = {0.4, 0.4, 1.4}; // pillar
-        }
-        else if (kind > 0.5)
-        {
-            half = {0.6, 0.6, 0.6}; // crate
-        }
-        arena.obstacles.push_back({110 + static_cast<int>(centers.size()), center + Vec3{0.0, 0.0, half.z}, half, yaw});
-        centers.push_back(center);
-    }
-
-    for (int i = 0; i < 8; ++i)
-    {
-        const double depth = i < 4 ? 2.6 : 1.2;
-        const double across = kWidth * 0.5 + ((i % 4) - 1.5) * 2.2 + (i < 4 ? 0.0 : 1.1);
-        arena.partySpots.push_back({depth, across, 0.0});
-        arena.enemySpots.push_back({kLength - depth, across, 0.0});
-    }
-    return arena;
-}
-
 namespace
 {
 FightReport PlayFight(CombatState& state, std::uint64_t seed, CombatEvents* log)
@@ -170,41 +122,16 @@ FightReport RunAutoFight(const Arena& arena, const std::vector<UnitSpec>& party,
 DelveReport RunAutoDelve(const std::vector<UnitSpec>& party, const DelveSettings& settings, const AimTuning& aim, std::uint64_t seed)
 {
     DelveReport report;
-    std::vector<double> health;
     for (const UnitSpec& member : party)
     {
         report.party.push_back({member.id, kPartyTeam});
-        health.push_back(member.health);
     }
-    RandomStream floors(seed, StreamId::Floor);
-    while (report.fightsWon < settings.fightLimit && !settings.enemyGroups.empty())
+    DelveRun run = StartRun(party, settings, aim, seed);
+    while (run.fightsWon < settings.fightLimit && !settings.enemyGroups.empty())
     {
-        const std::size_t pick = std::min(settings.enemyGroups.size() - 1,
-            static_cast<std::size_t>(floors.NextUnit() * static_cast<double>(settings.enemyGroups.size())));
-        std::vector<UnitSpec> enemies = settings.enemyGroups[pick];
-        const double strength = settings.startStrength * (1.0 + settings.growthPerFight * report.fightsWon);
-        for (UnitSpec& enemy : enemies)
-        {
-            enemy.health *= strength;
-            for (ActionSpec& action : enemy.actions)
-            {
-                action.damage *= strength;
-            }
-        }
-        const std::uint64_t fightSeed = (static_cast<std::uint64_t>(floors.NextUInt32()) << 32u) | floors.NextUInt32();
-        CombatState state = StartCombat(BuildRandomArena(fightSeed), party, enemies, aim, fightSeed);
-        for (std::size_t i = 0; i < party.size(); ++i)
-        {
-            state.units[i].health = health[i];
-        }
-        const FightReport fight = PlayFight(state, fightSeed, nullptr);
+        RunFight next = NextFight(run);
+        const FightReport fight = PlayFight(next.state, next.seed, nullptr);
         report.rounds += fight.rounds;
-
-        CombatEvents after;
-        if (fight.winner == kPartyTeam)
-        {
-            EndCombat(state, after);
-        }
         for (std::size_t i = 0; i < party.size(); ++i)
         {
             UnitReport& total = report.party[i];
@@ -213,8 +140,10 @@ DelveReport RunAutoDelve(const std::vector<UnitSpec>& party, const DelveSettings
             total.damagePrevented += fight.units[i].damagePrevented;
             total.healingDone += fight.units[i].healingDone;
             total.timesDowned += fight.units[i].timesDowned;
-            health[i] = state.units[i].health;
+            report.cardsPlayed += static_cast<int>(SpentCards(next.state.units[i]).size() - next.state.units[i].spec.spentCards.size());
         }
+        CombatEvents after;
+        const int winner = fight.winner == kPartyTeam ? FinishFight(run, next.state, after) : kEnemyTeam;
         for (const CombatEvent& e : after)
         {
             if (e.type == CombatEventType::Healed)
@@ -222,19 +151,12 @@ DelveReport RunAutoDelve(const std::vector<UnitSpec>& party, const DelveSettings
                 report.party[static_cast<std::size_t>(e.sourceId - 1)].healingDone += e.amount;
             }
         }
-        if (fight.winner != kPartyTeam)
+        if (winner != kPartyTeam)
         {
             break;
         }
-        ++report.fightsWon;
-        if (settings.restoreEvery > 0 && report.fightsWon % settings.restoreEvery == 0)
-        {
-            for (std::size_t i = 0; i < party.size(); ++i)
-            {
-                health[i] = party[i].health;
-            }
-        }
     }
+    report.fightsWon = run.fightsWon;
     return report;
 }
 }

@@ -85,7 +85,7 @@ std::string WhyNotUnit(const CombatState& state, const Unit& unit, const ActionS
     {
         return "Hidden";
     }
-    if (GapBetween(unit.body, target->body) > action.range)
+    if (GapBetween(unit.body, target->body) > action.range + action.charge)
     {
         return "Out of range";
     }
@@ -101,7 +101,7 @@ std::string WhyNotUnit(const CombatState& state, const Unit& unit, const ActionS
     case ActionKind::Mark:
     case ActionKind::Analyze: return FindAimPoint(state.world, unit.id, target->id) ? "" : "Nothing of it is visible";
     case ActionKind::Melee:
-        return CheckMeleeContact(state, unit.body, target->body) == MeleeContact::Blocked ? "Something is in the way" : "";
+        return CheckMeleeContact(state, unit.body, target->body) == MeleeContact::Blocked || action.charge > 0.0 ? "Something is in the way" : "";
     case ActionKind::Catalyze: return target->lingering.empty() ? "Nothing to catalyze" : "";
     case ActionKind::Heal: return target->health >= target->spec.health ? "Not hurt" : "";
     case ActionKind::HelpUp: return "Someone is standing in the way";
@@ -135,7 +135,7 @@ Targeting TargetingOf(const ActionSpec& action)
     case ActionKind::Heal: return action.radius > 0.0 ? Targeting::Self : Targeting::Ally;
     case ActionKind::Empower: return Targeting::Ally;
     case ActionKind::HelpUp: return Targeting::DownedAlly;
-    case ActionKind::Blast:
+    case ActionKind::Blast: return action.aroundUser ? Targeting::Self : Targeting::Point;
     case ActionKind::Suppress:
     case ActionKind::Hazard:
     case ActionKind::Summon:
@@ -173,9 +173,13 @@ std::string WhyNotUsable(const Unit& unit, std::size_t actionIndex)
         return "No such action";
     }
     const ActionSpec& action = unit.spec.actions[actionIndex];
+    if (!action.blocked.empty())
+    {
+        return action.blocked;
+    }
     if (action.usesPerFight > 0 && unit.usesSpent[actionIndex] >= action.usesPerFight)
     {
-        return "Used up for this fight";
+        return action.deckSlot >= 0 ? "Already played" : "Used up for this fight";
     }
     if (unit.turnsTaken < unit.readyOnTurn[actionIndex])
     {
@@ -324,7 +328,9 @@ std::string DescribeAction(const ActionSpec& action)
             Number(action.range) + " m.";
         break;
     case ActionKind::Mind: text = damage + " to an enemy you can see" + within + ". Never misses."; break;
-    case ActionKind::Blast: text = damage + " to everyone" + around + " of a point, thrown up to " + Number(action.range) + " m."; break;
+    case ActionKind::Blast:
+        text = damage + " to everyone" + around + (action.aroundUser ? " of you, but not you." : " of a point, up to " + Number(action.range) + " m away.");
+        break;
     case ActionKind::Shove: text = damage + " to an enemy" + within + "."; break;
     case ActionKind::Hazard:
         text = "An area " + Number(action.radius * 2.0) + " m wide that does " + damage + " to anyone who walks in or starts a turn there, for " +
@@ -336,10 +342,14 @@ std::string DescribeAction(const ActionSpec& action)
     case ActionKind::Heal:
         text = (action.radius > 0.0 ? "Every ally" + around : "An ally" + within) + " regains " + Number(action.amount) + " health.";
         break;
-    case ActionKind::Mark: text = "Allies aim twice as well at one enemy" + within + "."; break;
+    case ActionKind::Mark: text = "Allies aim twice as well at one enemy" + within +
+        (action.exposeScale > 1.0 ? ", and it takes " + Percent(action.exposeScale - 1.0) + " more damage" : "") + ".";
+        break;
     case ActionKind::RaiseWall: text = "A barrier " + Number(action.radius * 2.0) + " m wide that only stops enemy shots, until your next turn."; break;
     case ActionKind::HelpUp: text = "Gets a fallen ally next to you back up with " + Percent(action.amount) + " health."; break;
-    case ActionKind::Challenge: text = "Every enemy" + around + " must attack you if it can, until your next turn."; break;
+    case ActionKind::Challenge: text = "Every enemy" + around + " must attack you if it can, until your next turn." +
+        (action.amount > 0.0 ? " You absorb the next " + Number(action.amount) + " damage." : "");
+        break;
     case ActionKind::Empower: text = "The next attack of an ally" + within + " does " + Number(action.amount) + " more damage."; break;
     case ActionKind::Rush: text = Number(action.amount) + " m more movement, and " + Number(action.damage) + " more damage on your next attack."; break;
     case ActionKind::Hide:
@@ -355,6 +365,30 @@ std::string DescribeAction(const ActionSpec& action)
     case ActionKind::Summon: text = "Places a " + DisplayName(action.summons) + within + "."; break;
     case ActionKind::Analyze: text = "The party's next attack on one enemy" + within + " does " + Percent(action.amount) + " more damage."; break;
     }
+    if (action.charge > 0.0)
+    {
+        text += " First runs up to " + Number(action.charge) + " m to the target.";
+    }
+    if (action.pierces > 0)
+    {
+        text += " Goes through " + std::to_string(action.pierces) + (action.pierces == 1 ? " body." : " bodies.");
+    }
+    if (action.ignoresArmor)
+    {
+        text += " Ignores armor.";
+    }
+    if (action.dazes > 0)
+    {
+        text += " The target loses " + std::to_string(action.dazes) + " action point" + (action.dazes == 1 ? "" : "s") + " next turn.";
+    }
+    if (action.moveScale < 1.0 && action.kind != ActionKind::Suppress)
+    {
+        text += " Slows by " + Percent(1.0 - action.moveScale) + ".";
+    }
+    if (action.alsoEmpowers > 0.0)
+    {
+        text += " Its next attack does " + Number(action.alsoEmpowers) + " more damage.";
+    }
     if (action.push > 0.0)
     {
         text += " Pushes " + Number(action.push) + " m.";
@@ -367,7 +401,7 @@ std::string DescribeAction(const ActionSpec& action)
     {
         text += " Another " + Percent(action.lingerShare) + " over " + Turns(action.lingerTurns) + ".";
     }
-    if (action.usesPerFight > 0)
+    if (action.usesPerFight > 0 && action.tag != "card")
     {
         text += " " + std::to_string(action.usesPerFight) + " times per fight.";
     }

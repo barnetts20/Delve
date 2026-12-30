@@ -6,17 +6,17 @@
     { "id": "maul", "slot": "mainHand", "proficiency": "heavy blunt", "twoHanded": true, "extraActions": [{ "id": "powerAttack", "kind": "melee", "cost": 2, "range": 1.2, "damage": 30, "push": 1.5, "damageType": "blunt" }], "action": { "kind": "melee", "cost": 1, "range": 1.3, "damage": 14, "push": 1.5, "damageType": "blunt" } },
     { "id": "sword", "slot": "mainHand", "proficiency": "blade", "action": { "kind": "melee", "cost": 1, "range": 1.0, "damage": 12, "damageType": "slash" } },
     { "id": "dagger", "slot": "mainHand", "proficiency": "dagger", "action": { "kind": "melee", "cost": 1, "range": 0.7, "damage": 10, "behindScale": 1.6, "damageType": "pierce" } },
-    { "id": "servicePistol", "slot": "mainHand", "proficiency": "pistol", "action": { "kind": "projectile", "cost": 1, "range": 25, "damage": 8, "damageType": "pierce" } },
-    { "id": "dartGun", "slot": "mainHand", "proficiency": "dart gun", "action": { "kind": "projectile", "cost": 1, "range": 25, "damage": 5, "lingerShare": 1.8, "lingerTurns": 3, "damageType": "pierce", "lingerType": "poison" } },
-    { "id": "scattergun", "slot": "mainHand", "proficiency": "shotgun", "action": { "kind": "projectile", "cost": 1, "range": 12, "damage": 2, "count": 7, "coneScale": 2.2, "damageType": "pierce" } },
-    { "id": "assaultRifle", "slot": "mainHand", "proficiency": "rifle", "action": { "kind": "projectile", "cost": 1, "range": 40, "damage": 4, "count": 3, "damageType": "pierce" } },
-    { "id": "machineGun", "slot": "mainHand", "proficiency": "machine gun", "action": { "kind": "projectile", "cost": 1, "range": 30, "damage": 2.8, "count": 5, "coneScale": 1.5, "damageType": "pierce" } },
-    { "id": "longRifle", "slot": "mainHand", "proficiency": "long rifle", "action": { "kind": "projectile", "cost": 2, "range": 60, "damage": 28, "coneScale": 0.6, "damageType": "pierce" } },
+    { "id": "servicePistol", "slot": "mainHand", "proficiency": "pistol", "tags": ["gun"], "action": { "kind": "projectile", "cost": 1, "range": 25, "damage": 8, "damageType": "pierce" } },
+    { "id": "dartGun", "slot": "mainHand", "proficiency": "dart gun", "tags": ["gun"], "action": { "kind": "projectile", "cost": 1, "range": 25, "damage": 5, "lingerShare": 1.8, "lingerTurns": 3, "damageType": "pierce", "lingerType": "poison" } },
+    { "id": "scattergun", "slot": "mainHand", "proficiency": "shotgun", "tags": ["gun"], "action": { "kind": "projectile", "cost": 1, "range": 12, "damage": 2, "count": 7, "coneScale": 2.2, "damageType": "pierce" } },
+    { "id": "assaultRifle", "slot": "mainHand", "proficiency": "rifle", "tags": ["gun"], "action": { "kind": "projectile", "cost": 1, "range": 40, "damage": 4, "count": 3, "damageType": "pierce" } },
+    { "id": "machineGun", "slot": "mainHand", "proficiency": "machine gun", "tags": ["gun"], "action": { "kind": "projectile", "cost": 1, "range": 30, "damage": 2.8, "count": 5, "coneScale": 1.5, "damageType": "pierce" } },
+    { "id": "longRifle", "slot": "mainHand", "proficiency": "long rifle", "tags": ["gun"], "action": { "kind": "projectile", "cost": 2, "range": 60, "damage": 28, "coneScale": 0.6, "damageType": "pierce" } },
     { "id": "staff", "slot": "mainHand", "proficiency": "staff", "action": { "kind": "projectile", "cost": 1, "range": 25, "damage": 8, "coneScale": 0.8, "damageType": "electric" } },
     { "id": "throwingAxe", "slot": "secondary", "proficiency": "thrown", "action": { "kind": "projectile", "cost": 1, "range": 12, "damage": 7, "damageType": "slash" } },
     { "id": "throwingKnives", "slot": "secondary", "proficiency": "thrown", "action": { "kind": "projectile", "cost": 1, "range": 10, "damage": 3.5, "count": 2, "damageType": "pierce" } },
-    { "id": "sidearm", "slot": "secondary", "proficiency": "pistol", "action": { "kind": "projectile", "cost": 1, "range": 20, "damage": 7, "damageType": "pierce" } },
-    { "id": "sawedOff", "slot": "secondary", "proficiency": "shotgun", "action": { "kind": "projectile", "cost": 1, "range": 8, "damage": 2, "count": 7, "coneScale": 2.6, "damageType": "pierce" } },
+    { "id": "sidearm", "slot": "secondary", "proficiency": "pistol", "tags": ["gun"], "action": { "kind": "projectile", "cost": 1, "range": 20, "damage": 7, "damageType": "pierce" } },
+    { "id": "sawedOff", "slot": "secondary", "proficiency": "shotgun", "tags": ["gun"], "action": { "kind": "projectile", "cost": 1, "range": 8, "damage": 2, "count": 7, "coneScale": 2.6, "damageType": "pierce" } },
     { "id": "offHandDagger", "slot": "offHand", "proficiency": "dagger", "action": { "kind": "melee", "cost": 0, "oncePerTurn": true, "followsAttack": true, "range": 0.7, "damage": 6, "behindScale": 1.6, "damageType": "pierce" } },
     { "id": "towerShield", "slot": "offHand", "proficiency": "shield", "carriedShieldHealth": 60, "reaction": { "id": "block", "kind": "block", "reduction": 8 } },
     { "id": "roundShield", "slot": "offHand", "proficiency": "shield", "carriedShieldHealth": 45, "reaction": { "id": "block", "kind": "block", "reduction": 8 } },
@@ -45,7 +45,7 @@
   ],
   "units": [
     {
-      "id": "berserker", "class": "fighter", "health": 50, "moveMeters": 8, "perception": 8, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "berserker", "class": "fighter", "health": 50, "moveMeters": 8, "perception": 8, "stats": {"strength": 16, "agility": 11, "toughness": 13, "intellect": 8, "presence": 10}, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["heavy blade", "heavy blunt"],
       "equipment": ["greataxe", "throwingAxe", "vest"],
       "actions": [
@@ -54,7 +54,7 @@
       ]
     },
     {
-      "id": "defender", "class": "fighter", "health": 60, "moveMeters": 8, "perception": 8, "initiative": 8, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "defender", "class": "fighter", "health": 60, "moveMeters": 8, "perception": 8, "stats": {"strength": 15, "agility": 8, "toughness": 16, "intellect": 9, "presence": 11}, "initiative": 8, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["shield", "heavy armor"],
       "equipment": ["mace", "throwingAxe", "towerShield", "plate"],
       "actions": [
@@ -63,7 +63,7 @@
       ]
     },
     {
-      "id": "skulker", "class": "fighter", "health": 42, "moveMeters": 10, "perception": 10, "initiative": 15, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "skulker", "class": "fighter", "health": 42, "moveMeters": 10, "perception": 10, "stats": {"strength": 12, "agility": 16, "toughness": 10, "intellect": 11, "presence": 9}, "initiative": 15, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["dagger"],
       "equipment": ["dagger", "offHandDagger", "throwingKnives"],
       "actions": [
@@ -72,7 +72,7 @@
       ]
     },
     {
-      "id": "commander", "class": "soldier", "health": 54, "moveMeters": 8, "perception": 11, "initiative": 12, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "commander", "class": "soldier", "health": 54, "moveMeters": 8, "perception": 11, "stats": {"strength": 12, "agility": 10, "toughness": 14, "intellect": 11, "presence": 13}, "initiative": 12, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["machine gun", "heavy armor"],
       "equipment": ["machineGun", "sidearm", "plate"],
       "actions": [
@@ -81,7 +81,7 @@
       ]
     },
     {
-      "id": "specialist", "class": "soldier", "health": 42, "moveMeters": 9, "perception": 14, "initiative": 14, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "specialist", "class": "soldier", "health": 42, "moveMeters": 9, "perception": 14, "stats": {"strength": 12, "agility": 13, "toughness": 11, "intellect": 12, "presence": 8}, "initiative": 14, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["shotgun", "launcher"],
       "equipment": ["assaultRifle", "sawedOff"],
       "actions": [
@@ -90,7 +90,7 @@
       ]
     },
     {
-      "id": "sniper", "class": "soldier", "health": 36, "moveMeters": 8, "perception": 18, "initiative": 13, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "sniper", "class": "soldier", "health": 36, "moveMeters": 8, "perception": 18, "stats": {"strength": 9, "agility": 13, "toughness": 9, "intellect": 12, "presence": 8}, "initiative": 13, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["long rifle"],
       "equipment": ["longRifle", "sidearm"],
       "actions": [
@@ -99,7 +99,7 @@
       ]
     },
     {
-      "id": "esper", "class": "sorcerer", "health": 34, "moveMeters": 8, "perception": 10, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "esper", "class": "sorcerer", "health": 34, "moveMeters": 8, "perception": 10, "stats": {"strength": 8, "agility": 11, "toughness": 8, "intellect": 13, "presence": 16}, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
       "equipment": ["staff", "wardedCloth"],
       "actions": [
         { "id": "mindSpike", "kind": "mind", "cost": 1, "damageType": "psychic", "tag": "cantrip", "range": 20, "damage": 9 },
@@ -108,7 +108,7 @@
       ]
     },
     {
-      "id": "elementalist", "class": "sorcerer", "health": 34, "moveMeters": 8, "perception": 10, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "elementalist", "class": "sorcerer", "health": 34, "moveMeters": 8, "perception": 10, "stats": {"strength": 8, "agility": 11, "toughness": 8, "intellect": 13, "presence": 16}, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
       "equipment": ["staff", "wardedCloth"],
       "actions": [
         { "id": "fireBolt", "kind": "projectile", "cost": 1, "damageType": "heat", "tag": "cantrip", "range": 25, "damage": 9, "coneScale": 0.8, "lingerShare": 0.2, "lingerTurns": 2 },
@@ -117,7 +117,7 @@
       ]
     },
     {
-      "id": "illusionist", "class": "sorcerer", "health": 34, "moveMeters": 8, "perception": 10, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "illusionist", "class": "sorcerer", "health": 34, "moveMeters": 8, "perception": 10, "stats": {"strength": 8, "agility": 12, "toughness": 8, "intellect": 13, "presence": 15}, "initiative": 11, "actionPoints": 3, "canBeHelpedUp": true,
       "equipment": ["staff", "wardedCloth"],
       "actions": [
         { "id": "dread", "kind": "mind", "cost": 1, "damageType": "psychic", "tag": "cantrip", "range": 20, "damage": 6, "aimPenalty": 1.6, "moveScale": 0.6 },
@@ -126,7 +126,7 @@
       ]
     },
     {
-      "id": "doctor", "class": "scientist", "health": 38, "moveMeters": 8, "perception": 10, "initiative": 10, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "doctor", "class": "scientist", "health": 38, "moveMeters": 8, "perception": 10, "stats": {"strength": 9, "agility": 11, "toughness": 11, "intellect": 16, "presence": 12}, "initiative": 10, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["medicine"],
       "equipment": ["servicePistol", "shieldProjector", "sealedSuit"],
       "actions": [
@@ -135,7 +135,7 @@
       ]
     },
     {
-      "id": "tinkerer", "class": "scientist", "health": 38, "moveMeters": 8, "perception": 10, "initiative": 10, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "tinkerer", "class": "scientist", "health": 38, "moveMeters": 8, "perception": 10, "stats": {"strength": 11, "agility": 12, "toughness": 11, "intellect": 16, "presence": 8}, "initiative": 10, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["shotgun", "robotics"],
       "equipment": ["scattergun", "sentryKit", "sealedSuit"],
       "actions": [
@@ -144,7 +144,7 @@
       ]
     },
     {
-      "id": "biochemist", "class": "scientist", "health": 38, "moveMeters": 8, "perception": 11, "initiative": 10, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "biochemist", "class": "scientist", "health": 38, "moveMeters": 8, "perception": 11, "stats": {"strength": 9, "agility": 11, "toughness": 12, "intellect": 16, "presence": 9}, "initiative": 10, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["dart gun", "chemicals"],
       "equipment": ["dartGun", "gasCanister", "sealedSuit"],
       "actions": [
@@ -153,7 +153,7 @@
       ]
     },
     {
-      "id": "crusader", "class": "faithful", "health": 42, "moveMeters": 8, "perception": 9, "initiative": 10, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "crusader", "class": "faithful", "health": 42, "moveMeters": 8, "perception": 9, "stats": {"strength": 15, "agility": 9, "toughness": 12, "intellect": 8, "presence": 14}, "initiative": 10, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["heavy blade", "heavy blunt", "medium armor"], "slots": ["symbol"],
       "equipment": ["greatsword", "holySymbol", "vest"],
       "actions": [
@@ -162,7 +162,7 @@
       ]
     },
     {
-      "id": "apostle", "class": "faithful", "health": 40, "moveMeters": 8, "perception": 10, "initiative": 9, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "apostle", "class": "faithful", "health": 40, "moveMeters": 8, "perception": 10, "stats": {"strength": 10, "agility": 9, "toughness": 11, "intellect": 11, "presence": 16}, "initiative": 9, "actionPoints": 3, "canBeHelpedUp": true,
       "equipment": ["mace", "holySymbol", "wardedCloth"],
       "actions": [
         { "id": "mend", "kind": "heal", "cost": 1, "usesPerFight": 3, "range": 6, "radius": 6, "amount": 6 },
@@ -171,7 +171,7 @@
       ]
     },
     {
-      "id": "paladin", "class": "faithful", "health": 60, "moveMeters": 8, "perception": 9, "initiative": 9, "actionPoints": 3, "canBeHelpedUp": true,
+      "id": "paladin", "class": "faithful", "health": 60, "moveMeters": 8, "perception": 9, "stats": {"strength": 13, "agility": 8, "toughness": 15, "intellect": 9, "presence": 14}, "initiative": 9, "actionPoints": 3, "canBeHelpedUp": true,
       "proficiencies": ["shield", "heavy armor"], "slots": ["symbol"],
       "equipment": ["sword", "holySymbol", "roundShield", "plate"],
       "actions": [

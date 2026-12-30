@@ -43,4 +43,5 @@ struct SelfTestEntry
 void AddCombatTests(std::vector<SelfTestEntry>& entries);
 void AddMilestoneTests(std::vector<SelfTestEntry>& entries);
 void AddPlayerTests(std::vector<SelfTestEntry>& entries);
+void AddCardTests(std::vector<SelfTestEntry>& entries);
 }

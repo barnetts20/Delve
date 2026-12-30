@@ -1,5 +1,7 @@
 #include "DelveCore/Combat.h"
 
+#include "DelveCore/Cards.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -606,6 +608,7 @@ void FireAt(CombatState& state, Unit& shooter, const ActionSpec& action, int tar
     shooter.streakTarget = targetId;
     ShotSpec shot = ShotFor(state, shooter, action, targetId);
     shot.damage *= 1.0 + action.streakShare * shooter.streak;
+    bool wasHit = false;
     for (int i = 0; i < action.count; ++i)
     {
         Vec3 aim = aimPoint;
@@ -638,7 +641,14 @@ void FireAt(CombatState& state, Unit& shooter, const ActionSpec& action, int tar
             std::erase_if(remaining.creatures, [struckId](const Creature& creature) { return creature.id == struckId; });
             aim = ended;
             flight.coneHalfAngleDegrees = 0.0; // straight on
+            wasHit = wasHit || struckId == targetId;
         }
+    }
+    // However many projectiles hit, they push once.
+    if (Unit* target = FindUnit(state, targetId); wasHit && target != nullptr)
+    {
+        const Vec3 offset = target->body.feet - shooter.body.feet;
+        Push(state, *target, shooter.id, NormalizeOr({offset.x, offset.y, 0.0}, {1.0, 0.0, 0.0}), action.push, events);
     }
 }
 
@@ -651,7 +661,7 @@ bool FreeAttack(CombatState& state, Unit& unit, Unit& target, CombatEvents& even
     }
     for (const ActionSpec& action : unit.spec.actions)
     {
-        if (action.cost != 1 || action.oncePerTurn || GapBetween(unit.body, target.body) > action.range)
+        if (action.cost != 1 || action.oncePerTurn || action.deckSlot >= 0 || GapBetween(unit.body, target.body) > action.range)
         {
             continue;
         }
@@ -892,12 +902,13 @@ void Explode(CombatState& state, int sourceId, const ActionSpec& action, const V
     for (Unit& unit : state.units)
     {
         const double away = std::hypot(unit.body.feet.x - center.x, unit.body.feet.y - center.y) - unit.body.radius;
-        if (!unit.standing || away > action.radius)
+        if (!unit.standing || away > action.radius || (action.aroundUser && unit.id == sourceId))
         {
             continue;
         }
         const Vec3 offset = unit.body.feet + Vec3{0.0, 0.0, 1.0} - origin;
-        const std::optional<SweepHit> blocked = SweepSphere(cover, origin, NormalizeOr(offset, {0.0, 0.0, 1.0}), Length(offset), 0.0);
+        const std::optional<SweepHit> blocked = SweepSphere(cover, origin, NormalizeOr(offset, {0.0, 0.0, 1.0}), Length(offset), 0.0,
+            action.aroundUser ? sourceId : kNoCreature); // the user's own shield isn't in the way
         if (blocked)
         {
             HitCarriedShield(state, blocked->id, sourceId, damage, events);
@@ -961,7 +972,7 @@ const ActionSpec* OpportunityAttack(const Unit& unit)
         return nullptr;
     }
     const auto swing = std::find_if(unit.spec.actions.begin(), unit.spec.actions.end(),
-        [](const ActionSpec& action) { return action.kind == ActionKind::Melee && action.cost == 1; });
+        [](const ActionSpec& action) { return action.kind == ActionKind::Melee && action.cost == 1 && action.deckSlot < 0; });
     return swing != unit.spec.actions.end() ? &*swing : nullptr;
 }
 
@@ -1043,7 +1054,7 @@ void EndCombat(CombatState& state, CombatEvents& events)
         for (std::size_t i = 0; i < healer.spec.actions.size(); ++i)
         {
             const ActionSpec& action = healer.spec.actions[i];
-            if (action.kind != ActionKind::Heal || !healer.standing)
+            if (action.kind != ActionKind::Heal || !healer.standing || action.deckSlot >= 0) // a card is kept for later instead
             {
                 continue;
             }
@@ -1118,7 +1129,7 @@ bool IsTargetAllowed(const CombatState& state, const Unit& unit, const ActionSpe
     for (std::size_t i = 0; i < unit.spec.actions.size(); ++i)
     {
         const ActionSpec& option = unit.spec.actions[i];
-        if (!CanUseAction(state, unit, i) || gap > option.range)
+        if (!CanUseAction(state, unit, i) || gap > option.range || option.deckSlot >= 0) // nobody is forced to spend a card
         {
             continue;
         }
@@ -1158,6 +1169,54 @@ const Unit* FindUnit(const CombatState& state, int unitId)
         }
     }
     return nullptr;
+}
+
+namespace
+{
+// A drawn card becomes one more action that can be used once. It is worked out now, from the gear and stats of the moment.
+void DrawCard(Unit& unit, CombatEvents* events)
+{
+    if (unit.drawPile.empty())
+    {
+        return;
+    }
+    const int slot = unit.drawPile.back();
+    unit.drawPile.pop_back();
+    ActionSpec action = MakeCardAction(*unit.spec.deck->cards[static_cast<std::size_t>(slot)], unit.spec);
+    action.deckSlot = slot;
+    unit.spec.actions.push_back(std::move(action));
+    unit.usesSpent.push_back(0);
+    unit.readyOnTurn.push_back(0);
+    if (events != nullptr)
+    {
+        events->push_back({CombatEventType::CardDrawn, unit.id, unit.id, unit.body.feet, unit.body.feet,
+            static_cast<double>(unit.spec.actions.size() - 1)});
+    }
+}
+
+void ShuffleAndDeal(CombatState& state, std::uint64_t seed)
+{
+    RandomStream random(seed, StreamId::Deck);
+    for (Unit& unit : state.units)
+    {
+        const std::size_t size = unit.spec.deck != nullptr ? unit.spec.deck->cards.size() : 0;
+        for (int slot = 0; slot < static_cast<int>(size); ++slot)
+        {
+            if (std::find(unit.spec.spentCards.begin(), unit.spec.spentCards.end(), slot) == unit.spec.spentCards.end())
+            {
+                unit.drawPile.push_back(slot);
+            }
+        }
+        for (std::size_t i = unit.drawPile.size(); i > 1; --i)
+        {
+            std::swap(unit.drawPile[i - 1], unit.drawPile[static_cast<std::size_t>(random.NextUnit() * static_cast<double>(i))]);
+        }
+        for (int i = 0; i < kStartingHand; ++i)
+        {
+            DrawCard(unit, nullptr);
+        }
+    }
+}
 }
 
 CombatState StartCombat(const Arena& arena, const std::vector<UnitSpec>& party, const std::vector<UnitSpec>& enemies,
@@ -1232,6 +1291,7 @@ CombatState StartCombat(const Arena& arena, const std::vector<UnitSpec>& party, 
             state.units.push_back(construct);
         }
     }
+    ShuffleAndDeal(state, seed);
     return state;
 }
 
@@ -1306,6 +1366,10 @@ int StartNextTurn(CombatState& state, CombatEvents& events)
         unit.streak = 0;
         unit.streakTarget = kNoCreature;
         events.push_back({CombatEventType::TurnStarted, unit.id, unit.id, unit.body.feet, unit.body.feet, 0.0});
+        if (unit.turnsTaken > 1 && unit.turnsTaken % kTurnsPerDraw == 1)
+        {
+            DrawCard(unit, &events);
+        }
         for (const HazardArea& hazard : state.hazards)
         {
             if (IsInside(hazard, unit.body.feet))
@@ -1342,7 +1406,7 @@ bool CanUseAction(const CombatState&, const Unit& unit, std::size_t actionIndex)
         unit.actionsUsed.end();
     const bool spent = action.usesPerFight > 0 && unit.usesSpent[actionIndex] >= action.usesPerFight;
     const bool recharging = unit.turnsTaken < unit.readyOnTurn[actionIndex];
-    return unit.actionPoints >= action.cost && !(action.oncePerTurn && used) && !spent && !recharging &&
+    return action.blocked.empty() && unit.actionPoints >= action.cost && !(action.oncePerTurn && used) && !spent && !recharging &&
         (!action.followsAttack || unit.hasAttacked);
 }
 
@@ -1443,6 +1507,44 @@ bool TurnUnit(CombatState& state, int unitId, double facingDegrees, CombatEvents
     return true;
 }
 
+std::vector<int> SpentCards(const Unit& unit)
+{
+    std::vector<int> spent = unit.spec.spentCards;
+    for (std::size_t i = 0; i < unit.spec.actions.size(); ++i)
+    {
+        if (unit.spec.actions[i].deckSlot >= 0 && unit.usesSpent[i] > 0)
+        {
+            spent.push_back(unit.spec.actions[i].deckSlot);
+        }
+    }
+    return spent;
+}
+
+std::optional<Vec3> FindChargeSpot(const CombatState& state, const Unit& unit, const ActionSpec& action, const Unit& target)
+{
+    if (action.charge <= 0.0 || GapBetween(unit.body, target.body) > action.charge + action.range)
+    {
+        return std::nullopt;
+    }
+    const WalkMap map(state.world, state.bounds, unit.id, action.charge);
+    const double away = unit.body.radius + target.body.radius + std::min(0.35, action.range * 0.5);
+    std::optional<Vec3> best;
+    double shortest = 1e9;
+    for (int i = 0; i < 16; ++i)
+    {
+        const double angle = i * kPi / 8.0;
+        Creature there = unit.body;
+        there.feet = target.body.feet + Vec3{std::cos(angle) * away, std::sin(angle) * away, 0.0};
+        const WalkPath path = map.PathTo(there.feet);
+        if (path.points.size() >= 2 && path.length < shortest && CheckMeleeContact(state, there, target.body) != MeleeContact::Blocked)
+        {
+            shortest = path.length;
+            best = there.feet;
+        }
+    }
+    return best;
+}
+
 ShotSpec ShotFor(const CombatState& state, const Unit& shooter, const ActionSpec& action, int targetId)
 {
     ShotSpec shot;
@@ -1508,16 +1610,33 @@ bool UseAction(CombatState& state, int unitId, std::size_t actionIndex, const Ac
     }
     case ActionKind::Melee:
     {
-        if (targetUnit == nullptr || !targetUnit->standing || targetUnit == unit ||
-            GapBetween(unit->body, targetUnit->body) > action.range)
+        if (targetUnit == nullptr || !targetUnit->standing || targetUnit == unit)
         {
             return false;
         }
-        if (CheckMeleeContact(state, unit->body, targetUnit->body) == MeleeContact::Blocked)
+        const auto canStrike = [&]
+        {
+            return GapBetween(unit->body, targetUnit->body) <= action.range &&
+                CheckMeleeContact(state, unit->body, targetUnit->body) != MeleeContact::Blocked;
+        };
+        const std::optional<Vec3> chargeTo = canStrike() ? std::nullopt : FindChargeSpot(state, *unit, action, *targetUnit);
+        if (!canStrike() && !chargeTo)
         {
             return false;
         }
         pay();
+        if (chargeTo)
+        {
+            const double kept = unit->movementLeft;
+            unit->movementLeft = action.charge;
+            MoveUnit(state, unitId, *chargeTo, events);
+            unit->movementLeft = kept;
+            if (!unit->standing || !targetUnit->standing || !canStrike())
+            {
+                EndAttack(state, *unit, events);
+                return true; // stopped on the way
+            }
+        }
         faceTarget(targetUnit->body.feet);
         SwingAt(state, *unit, action, targetUnit->id, events);
         EndAttack(state, *unit, events);
@@ -1553,14 +1672,17 @@ bool UseAction(CombatState& state, int unitId, std::size_t actionIndex, const Ac
     }
     case ActionKind::Blast:
     {
-        const Vec3 aimed{target.point.x, target.point.y, unit->body.feet.z};
+        const Vec3 aimed = action.aroundUser ? unit->body.feet : Vec3{target.point.x, target.point.y, unit->body.feet.z};
         if (Length(aimed - unit->body.feet) > action.range)
         {
             return false;
         }
         pay();
-        faceTarget(aimed);
-        Explode(state, unitId, action, ScatterLanding(state, *unit, action, aimed), HitDamage(*unit, action), events);
+        if (!action.aroundUser)
+        {
+            faceTarget(aimed);
+        }
+        Explode(state, unitId, action, action.aroundUser ? aimed : ScatterLanding(state, *unit, action, aimed), HitDamage(*unit, action), events);
         EndAttack(state, *unit, events);
         if (overchannels)
         {
@@ -1665,6 +1787,11 @@ bool UseAction(CombatState& state, int unitId, std::size_t actionIndex, const Ac
         return true;
     case ActionKind::Challenge:
         pay();
+        if (action.amount > 0.0)
+        {
+            unit->shield = std::max(unit->shield, action.amount);
+            events.push_back({CombatEventType::Shielded, unitId, unitId, unit->body.feet, unit->body.feet, action.amount});
+        }
         for (Unit& other : state.units)
         {
             if (other.standing && other.team != unit->team && GapBetween(unit->body, other.body) <= action.radius)

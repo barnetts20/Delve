@@ -9,6 +9,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "UObject/ConstructorHelpers.h"
 
+#include "DelveCore/Cards.h"
 #include "DelveCore/PlayerTurn.h"
 #include "DelveColors.h"
 #include "DelveData.h"
@@ -19,6 +20,8 @@ namespace
 	const FLinearColor PanelColor(0.015f, 0.018f, 0.025f, 0.82f);
 	const FLinearColor ButtonColor(0.05f, 0.065f, 0.09f, 0.95f);
 	const FLinearColor HotColor(0.09f, 0.13f, 0.19f, 0.98f);
+	const FLinearColor CardColor(0.045f, 0.035f, 0.085f, 0.97f);
+	const FLinearColor BlockedCardColor(0.03f, 0.03f, 0.035f, 0.97f);
 	const FLinearColor ChosenColor(0.16f, 0.10f, 0.015f, 0.98f);
 	const FLinearColor TextColor = DelveColors::Screen(0.94f, 0.95f, 0.97f);
 	const FLinearColor DimColor = DelveColors::Screen(0.66f, 0.69f, 0.74f);
@@ -287,19 +290,15 @@ void ADelveFightHud::DrawRoundInfo()
 	}
 	const FBox2D Area(FVector2D(12.0, 12.0) * Ui, FVector2D(300.0, 92.0) * Ui);
 	Panel(Area, PanelColor);
-	Write(FString::Printf(TEXT("Round %d"), Times.Last().Round), FVector2D(24.0, 18.0) * Ui, 16.0f, TextColor);
-	Write(FString::Printf(TEXT("%s, seed %d"), *Fight->EnemyGroup, Fight->Seed), FVector2D(130.0, 23.0) * Ui, 11.0f, DimColor);
+	Write(FString::Printf(TEXT("Fight %d, round %d"), Fight->GetFightNumber(), Times.Last().Round), FVector2D(24.0, 18.0) * Ui, 14.0f, TextColor);
+	Write(Fight->GetEnemyName(), FVector2D(214.0, 21.0) * Ui, 11.0f, DimColor);
 	Write(FString::Printf(TEXT("This round %s  (you %s)"), *Clock(Times.Last().Total()), *Clock(Times.Last().PlayerSeconds)), FVector2D(24.0, 48.0) * Ui,
 		11.0f, TextColor);
-	if (Times.Num() > 1)
-	{
-		double Total = 0.0;
-		for (int32 Index = 0; Index + 1 < Times.Num(); ++Index)
-		{
-			Total += Times[Index].Total();
-		}
-		Write(FString::Printf(TEXT("Average before it %s"), *Clock(Total / (Times.Num() - 1))), FVector2D(24.0, 68.0) * Ui, 11.0f, DimColor);
-	}
+	const int32 Left = Fight->GetFightsUntilRestored();
+	const FString Rest = Fight->GetPhase() == EDelveFightPhase::Over || Left <= 0 ? FString::Printf(TEXT("Seed %d"), Fight->Seed)
+		: Left == 1 ? FString::Printf(TEXT("Seed %d. Win this to be restored"), Fight->Seed)
+					: FString::Printf(TEXT("Seed %d. Restored after %d wins"), Fight->Seed, Left);
+	Write(Rest, FVector2D(24.0, 68.0) * Ui, 11.0f, DimColor);
 }
 
 void ADelveFightHud::DrawTurnOrder()
@@ -347,7 +346,13 @@ void ADelveFightHud::DrawActionBar()
 		return;
 	}
 	const bool bReady = Fight->GetPhase() == EDelveFightPhase::Player;
-	const int32 Count = static_cast<int32>(Unit->spec.actions.size());
+	TArray<int32> Kit;
+	TArray<int32> Hand;
+	for (const int32 Index : Fight->GetVisibleActions(*Unit))
+	{
+		(Unit->spec.actions[static_cast<size_t>(Index)].deckSlot >= 0 ? Hand : Kit).Add(Index);
+	}
+	const int32 Count = Kit.Num();
 	const FVector2D Size = FVector2D(132.0, 62.0) * Ui;
 	const double Gap = 5.0 * Ui;
 	const double EndWidth = 104.0 * Ui;
@@ -381,40 +386,17 @@ void ADelveFightHud::DrawActionBar()
 	}
 
 	int32 Pointed = INDEX_NONE;
-	for (int32 Index = 0; Index < Count; ++Index)
+	FVector2D PointedAt = FVector2D::ZeroVector;
+	for (int32 Place = 0; Place < Count; ++Place)
 	{
-		const delve::ActionSpec& Action = Unit->spec.actions[static_cast<size_t>(Index)];
-		const FVector2D Spot = Corner + FVector2D((Size.X + Gap) * Index, 0.0);
+		const FVector2D Spot = Corner + FVector2D((Size.X + Gap) * Place, 0.0);
 		const FBox2D Area(Spot, Spot + Size);
-		const FString Reason = DelveData::ToString(delve::WhyNotUsable(*Unit, static_cast<size_t>(Index)));
-		const bool bUsable = bReady && Reason.IsEmpty();
-		const bool bMouseHere = Area.IsInside(Mouse);
-		Panel(Area, Fight->GetSelectedIndex() == Index ? ChosenColor : bMouseHere && bUsable ? HotColor : ButtonColor);
-		Pointed = bMouseHere ? Index : Pointed;
-		const TArray<FString> Name = Wrap(DelveData::ToString(delve::DisplayName(Action.id)), 10.0f, static_cast<float>(Size.X - 26.0 * Ui));
-		Write(FString::FromInt(Index + 1), Spot + FVector2D(6.0, 4.0) * Ui, 10.0f, DimColor);
-		for (int32 Line = 0; Line < FMath::Min(2, Name.Num()); ++Line)
+		DrawAction(*Unit, Kit[Place], Place + 1, Area, bReady);
+		if (Area.IsInside(Mouse))
 		{
-			Write(Name[Line], Spot + FVector2D(20.0, 4.0 + 16.0 * Line) * Ui, 10.0f, bUsable ? TextColor : DimColor);
+			Pointed = Kit[Place];
+			PointedAt = FVector2D(Spot.X, Whole.Min.Y - 4.0 * Ui);
 		}
-		const FLinearColor& CostColor = bUsable ? WarnColor : DimColor;
-		const FVector2D CostSpot = Spot + FVector2D(20.0, 41.0) * Ui;
-		double CostEnd = CostSpot.X;
-		if (Action.cost > 0)
-		{
-			CostEnd = Pips(CostSpot + FVector2D(0.0, 3.0) * Ui, Action.cost, Action.cost, CostColor);
-		}
-		else
-		{
-			Write(TEXT("Free"), CostSpot, 9.0f, CostColor);
-			CostEnd += Measure(TEXT("Free"), 9.0f).X;
-		}
-		if (Action.usesPerFight > 0)
-		{
-			const int32 Left = Action.usesPerFight - Unit->usesSpent[static_cast<size_t>(Index)];
-			Write(FString::Printf(TEXT("%d left"), Left), FVector2D(CostEnd + 10.0 * Ui, CostSpot.Y), 9.0f, CostColor);
-		}
-		Buttons.Add({Area, Index});
 	}
 	const FVector2D EndCorner = Corner + FVector2D((Size.X + Gap) * Count, 0.0);
 	const FBox2D EndArea(EndCorner, EndCorner + FVector2D(EndWidth, Size.Y));
@@ -423,18 +405,100 @@ void ADelveFightHud::DrawActionBar()
 	Write(TEXT("Enter"), EndCorner + FVector2D(EndWidth * 0.5, 34.0 * Ui), 9.0f, DimColor, true);
 	Buttons.Add({EndArea, EndTurn});
 
+	// The hand sits above the kit, with what is left of the deck beside it.
+	if (Unit->spec.deck != nullptr)
+	{
+		const FVector2D CardSize = FVector2D(150.0, 74.0) * Ui;
+		const double HandWidth = (CardSize.X + Gap) * FMath::Max(1, Hand.Num());
+		const FVector2D HandCorner((Screen.X - HandWidth) * 0.5, Whole.Min.Y - CardSize.Y - 14.0 * Ui);
+		const FBox2D HandArea(HandCorner - FVector2D(108.0, 6.0) * Ui, HandCorner + FVector2D(HandWidth + 4.0 * Ui, CardSize.Y + 6.0 * Ui));
+		Panel(HandArea, PanelColor);
+		Panels.Add(HandArea);
+		Write(TEXT("Cards"), HandCorner + FVector2D(-96.0, 4.0) * Ui, 12.0f, TextColor);
+		Write(FString::Printf(TEXT("%d in deck"), static_cast<int32>(Unit->drawPile.size())), HandCorner + FVector2D(-96.0, 28.0) * Ui, 9.0f, DimColor);
+		Write(FString::Printf(TEXT("%d spent"), static_cast<int32>(delve::SpentCards(*Unit).size())), HandCorner + FVector2D(-96.0, 46.0) * Ui, 9.0f, DimColor);
+		for (int32 Place = 0; Place < Hand.Num(); ++Place)
+		{
+			const FVector2D Spot = HandCorner + FVector2D((CardSize.X + Gap) * Place, 0.0);
+			const FBox2D Area(Spot, Spot + CardSize);
+			DrawAction(*Unit, Hand[Place], Count + Place + 1, Area, bReady);
+			if (Area.IsInside(Mouse))
+			{
+				Pointed = Hand[Place];
+				PointedAt = FVector2D(Spot.X, HandArea.Min.Y - 4.0 * Ui);
+			}
+		}
+	}
 	if (Pointed != INDEX_NONE)
 	{
-		const delve::ActionSpec& Action = Unit->spec.actions[static_cast<size_t>(Pointed)];
-		TArray<FString> Lines = {DelveData::ToString(delve::DisplayName(Action.id))};
-		Lines.Append(Wrap(DelveData::ToString(delve::DescribeAction(Action)), 11.0f, 380.0f * Ui));
-		const FString Reason = DelveData::ToString(delve::WhyNotUsable(*Unit, static_cast<size_t>(Pointed)));
-		if (!Reason.IsEmpty())
-		{
-			Lines.Add(Reason + TEXT("."));
-		}
-		Tooltip(Lines, FVector2D(Corner.X + (Size.X + Gap) * Pointed, Whole.Min.Y - 4.0 * Ui), true);
+		Tooltip(ExplainAction(*Unit, Pointed), PointedAt, true);
 	}
+}
+
+/** One button of the action bar, or one card in the hand. The number is the key that chooses it. */
+void ADelveFightHud::DrawAction(const delve::Unit& Unit, int32 Index, int32 Number, const FBox2D& Area, bool bReady)
+{
+	const delve::ActionSpec& Action = Unit.spec.actions[static_cast<size_t>(Index)];
+	const bool bCard = Action.deckSlot >= 0;
+	const bool bUsable = bReady && delve::WhyNotUsable(Unit, static_cast<size_t>(Index)).empty();
+	const FLinearColor Resting = !bCard ? ButtonColor : Action.blocked.empty() ? CardColor : BlockedCardColor;
+	Panel(Area, Fight->GetSelectedIndex() == Index ? ChosenColor : Area.IsInside(Mouse) && bUsable ? HotColor : Resting);
+	if (Number <= 9)
+	{
+		Write(FString::FromInt(Number), Area.Min + FVector2D(6.0, 4.0) * Ui, 10.0f, DimColor);
+	}
+	const TArray<FString> Name = Wrap(DelveData::ToString(delve::DisplayName(Action.id)), 10.0f, static_cast<float>(Area.GetSize().X - 26.0 * Ui));
+	for (int32 Line = 0; Line < FMath::Min(2, Name.Num()); ++Line)
+	{
+		Write(Name[Line], Area.Min + FVector2D(20.0, 4.0 + 16.0 * Line) * Ui, 10.0f, bUsable ? TextColor : DimColor);
+	}
+
+	const FLinearColor& CostColor = bUsable ? WarnColor : DimColor;
+	const FVector2D CostSpot(Area.Min.X + 20.0 * Ui, Area.Max.Y - 21.0 * Ui);
+	double CostEnd = CostSpot.X;
+	if (Action.cost > 0)
+	{
+		CostEnd = Pips(CostSpot + FVector2D(0.0, 3.0) * Ui, Action.cost, Action.cost, CostColor);
+	}
+	else
+	{
+		Write(TEXT("Free"), CostSpot, 9.0f, CostColor);
+		CostEnd += Measure(TEXT("Free"), 9.0f).X;
+	}
+	if (!Action.blocked.empty())
+	{
+		Write(TEXT("Can't play"), FVector2D(CostEnd + 10.0 * Ui, CostSpot.Y), 9.0f, BadColor);
+	}
+	else if (!bCard && Action.usesPerFight > 0)
+	{
+		const int32 Left = Action.usesPerFight - Unit.usesSpent[static_cast<size_t>(Index)];
+		Write(FString::Printf(TEXT("%d left"), Left), FVector2D(CostEnd + 10.0 * Ui, CostSpot.Y), 9.0f, CostColor);
+	}
+	Buttons.Add({Area, Index});
+}
+
+TArray<FString> ADelveFightHud::ExplainAction(const delve::Unit& Unit, int32 Index) const
+{
+	const float Width = 400.0f * Ui;
+	const delve::ActionSpec& Action = Unit.spec.actions[static_cast<size_t>(Index)];
+	TArray<FString> Lines = {DelveData::ToString(delve::DisplayName(Action.id))};
+	if (Action.blocked.empty())
+	{
+		Lines.Append(Wrap(DelveData::ToString(delve::DescribeAction(Action)), 11.0f, Width));
+	}
+	if (Action.deckSlot >= 0 && Unit.spec.deck != nullptr)
+	{
+		for (const std::string& Line : delve::DescribeCard(*Unit.spec.deck->cards[static_cast<size_t>(Action.deckSlot)], Unit.spec))
+		{
+			Lines.Append(Wrap(DelveData::ToString(Line), 11.0f, Width));
+		}
+	}
+	const FString Reason = DelveData::ToString(delve::WhyNotUsable(Unit, static_cast<size_t>(Index)));
+	if (!Reason.IsEmpty())
+	{
+		Lines.Add(TEXT("Not now: ") + Reason);
+	}
+	return Lines;
 }
 
 /** The unit under the mouse, in the upper right corner. */
@@ -470,6 +534,12 @@ void ADelveFightHud::DrawUnitDetails()
 					: FString::Printf(TEXT("%s: %.0f%% %s"), DamageName(Type), FMath::Abs(Resist) * 100.0, Resist > 0.0 ? TEXT("less") : TEXT("more")),
 				Resist > 0.0 ? DimColor : GoodColor);
 		}
+	}
+	if (Unit->spec.deck != nullptr)
+	{
+		const int32 Held = Fight->GetVisibleActions(*Unit).FilterByPredicate([Unit](int32 Index)
+			{ return Unit->spec.actions[static_cast<size_t>(Index)].deckSlot >= 0; }).Num();
+		Lines.Emplace(FString::Printf(TEXT("%d cards in hand, %d in the deck"), Held, static_cast<int32>(Unit->drawPile.size())), TextColor);
 	}
 	for (const std::string& Label : delve::StatusLabels(State, *Unit))
 	{
@@ -576,13 +646,13 @@ void ADelveFightHud::DrawHelp()
 	}
 	static const TCHAR* Lines[] = {
 		TEXT("Click the floor to move. Hold and drag to choose where to look."),
-		TEXT("1-9 or click  choose an action, then click a target"),
+		TEXT("1-9 or click  choose an action or a card, then click a target"),
 		TEXT("Right click  put the action away"),
 		TEXT("F + click  turn on the spot"),
 		TEXT("Enter  end turn          P  let the AI play this turn"),
 		TEXT("Space  speed up what is happening"),
 		TEXT("WASD  camera     Q E  rotate     Wheel  zoom"),
-		TEXT("Shift + N  next seed     Shift + G  next enemies     Shift + R  restart"),
+		TEXT("Shift + N  new run     Shift + G  other enemies     Shift + R  same run again"),
 		TEXT("H  hide this"),
 	};
 	const FVector2D Corner = FVector2D(12.0, 100.0) * Ui;
@@ -604,7 +674,7 @@ void ADelveFightHud::DrawResult()
 	{
 		return;
 	}
-	const bool bWon = delve::WinningTeam(Fight->GetState()) == delve::kPartyTeam;
+	const bool bWon = Fight->WasWon();
 	const TArray<FDelveRoundTime>& Times = Fight->GetRoundTimes();
 	double Total = 0.0;
 	double Choosing = 0.0;
@@ -617,8 +687,16 @@ void ADelveFightHud::DrawResult()
 	const FVector2D Middle(Screen.X * 0.5, Screen.Y * 0.3);
 	const FVector2D Half = FVector2D(260.0, 80.0) * Ui;
 	Panel(FBox2D(Middle - Half, Middle + Half), PanelColor);
-	Write(bWon ? TEXT("Won") : TEXT("Lost"), Middle - FVector2D(0.0, 70.0 * Ui), 26.0f, bWon ? GoodColor : BadColor, true);
+	const FString Title = FString::Printf(TEXT("%s fight %d"), bWon ? TEXT("Won") : TEXT("Lost"), Fight->GetFightNumber());
+	Write(Title, Middle - FVector2D(0.0, 70.0 * Ui), 26.0f, bWon ? GoodColor : BadColor, true);
 	Write(FString::Printf(TEXT("%d rounds in %s"), Times.Num(), *Clock(Total)), Middle - FVector2D(0.0, 18.0 * Ui), 13.0f, TextColor, true);
 	Write(FString::Printf(TEXT("%s per round, %s of it yours"), *Clock(Total / Rounds), *Clock(Choosing / Rounds)), Middle + FVector2D(0.0, 6.0 * Ui), 13.0f, TextColor, true);
-	Write(TEXT("N  next seed     G  next enemies     R  again"), Middle + FVector2D(0.0, 44.0 * Ui), 11.0f, DimColor, true);
+	const int32 Left = Fight->GetFightsUntilRestored();
+	const FString After = !bWon ? FString(TEXT("The run ends here"))
+		: Fight->WasRestored()  ? FString(TEXT("Restored: health and cards are back"))
+		: Left > 0				? FString::Printf(TEXT("Wounds and spent cards stay. Restored after %d more"), Left)
+								: FString(TEXT("Wounds and spent cards stay"));
+	Write(After, Middle + FVector2D(0.0, 30.0 * Ui), 11.0f, TextColor, true);
+	Write(bWon ? TEXT("N  next fight     R  same run again") : TEXT("N  new run     G  other enemies     R  same run again"),
+		Middle + FVector2D(0.0, 54.0 * Ui), 11.0f, DimColor, true);
 }

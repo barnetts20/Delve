@@ -12,7 +12,8 @@ enum class StreamId : std::uint64_t
     Floor = 1,
     Loot = 2,
     Combat = 3,
-    Preview = 4
+    Preview = 4,
+    Deck = 5
 };
 
 // PCG32. Written here because the standard library's distributions

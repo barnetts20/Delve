@@ -2,6 +2,7 @@
 
 #include "DelveCore/Api.h"
 #include "DelveCore/Combat.h"
+#include "DelveCore/DelveRun.h"
 
 #include <cstdint>
 #include <string>
@@ -36,27 +37,16 @@ struct FightReport
 
 inline constexpr int kFightRoundLimit = 40;
 
-// A 24 by 16 m room with the two sides facing each other and random cover between them.
-DELVECORE_API Arena BuildRandomArena(std::uint64_t seed);
-
 // Plays a whole fight with the AI on both sides.
 DELVECORE_API FightReport RunAutoFight(const Arena& arena, const std::vector<UnitSpec>& party,
     const std::vector<UnitSpec>& enemies, const AimTuning& aim, std::uint64_t seed, CombatEvents* log = nullptr);
 
-// One fight after another, carrying wounds along, until the party loses.
-struct DelveSettings
-{
-    std::vector<std::vector<UnitSpec>> enemyGroups; // one is picked at random for each fight
-    double startStrength = 1.0;                     // multiplies enemy health and damage from the first fight
-    double growthPerFight = 0.05;                   // added to enemy health and damage after every fight
-    int restoreEvery = 6;                           // fights between full restorations; 0 for never
-    int fightLimit = 100;
-};
-
+// Plays a run with the AI on both sides, until the party loses.
 struct DelveReport
 {
     int fightsWon = 0;
     int rounds = 0;
+    int cardsPlayed = 0;
     std::vector<UnitReport> party; // totals for the whole delve
 };
 

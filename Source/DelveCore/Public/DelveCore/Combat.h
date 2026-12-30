@@ -79,6 +79,7 @@ struct Unit
     std::vector<int> usesSpent;   // by action, over the whole fight
     std::vector<int> readyOnTurn; // by action, for those with a cooldown
     int turnsTaken = 0;
+    std::vector<int> drawPile; // slots of the deck, the next card last
 
     bool hidden = false;       // the other side can't target it, but can still hit it
     double ambushScale = 1.0;  // multiplies its next attack while hidden
@@ -200,6 +201,12 @@ DELVECORE_API std::vector<int> MeleeTargets(const CombatState& state, const Crea
 DELVECORE_API bool IsStandingRoom(const CombatState& state, const Creature& body);
 
 DELVECORE_API ShotSpec ShotFor(const CombatState& state, const Unit& shooter, const ActionSpec& action, int targetId);
+
+// The deck slots this unit has used up, now and in earlier fights. Cards it drew but never played aren't among them.
+DELVECORE_API std::vector<int> SpentCards(const Unit& unit);
+
+// Where a charge at the target would end, or empty when the target can't be reached that way.
+DELVECORE_API std::optional<Vec3> FindChargeSpot(const CombatState& state, const Unit& unit, const ActionSpec& action, const Unit& target);
 
 // False when the unit has been challenged and could attack its challenger instead.
 // Holds for bosses too. Only actions marked as ignoring challenges get around it.

@@ -11,179 +11,185 @@ namespace delve
 {
 namespace
 {
-// Applies a change to a number, wherever it is stored. Returns false for an unknown name.
-bool Change(double& number, const MilestoneEffect& effect)
+bool Change(double& number, double scale, double add)
 {
-    number = number * effect.scale + effect.add;
+    number = number * scale + add;
     return true;
 }
 
-bool Change(int& number, const MilestoneEffect& effect)
+bool Change(int& number, double scale, double add)
 {
-    number = std::max(0, static_cast<int>(std::lround(number * effect.scale + effect.add)));
+    number = std::max(0, static_cast<int>(std::lround(number * scale + add)));
     return true;
 }
 
-bool Change(bool& flag, const MilestoneEffect& effect)
+bool Change(bool& flag, double, double add)
 {
-    flag = effect.add > 0.0;
+    flag = add > 0.0;
     return true;
 }
+}
 
-bool ChangeAction(ActionSpec& action, const MilestoneEffect& effect)
+bool ChangeAction(ActionSpec& action, std::string_view field, double scale, double add)
 {
-    if (effect.field == "damage")
+    if (field == "damage")
     {
-        return Change(action.damage, effect);
+        return Change(action.damage, scale, add);
     }
-    if (effect.field == "range")
+    if (field == "range")
     {
-        return Change(action.range, effect);
+        return Change(action.range, scale, add);
     }
-    if (effect.field == "coneScale")
+    if (field == "coneScale")
     {
-        return Change(action.coneScale, effect);
+        return Change(action.coneScale, scale, add);
     }
-    if (effect.field == "push")
+    if (field == "push")
     {
-        return Change(action.push, effect);
+        return Change(action.push, scale, add);
     }
-    if (effect.field == "amount")
+    if (field == "amount")
     {
-        return Change(action.amount, effect);
+        return Change(action.amount, scale, add);
     }
-    if (effect.field == "radius")
+    if (field == "radius")
     {
-        return Change(action.radius, effect);
+        return Change(action.radius, scale, add);
     }
-    if (effect.field == "arcDegrees")
+    if (field == "arcDegrees")
     {
-        return Change(action.arcDegrees, effect);
+        return Change(action.arcDegrees, scale, add);
     }
-    if (effect.field == "behindScale")
+    if (field == "behindScale")
     {
-        return Change(action.behindScale, effect);
+        return Change(action.behindScale, scale, add);
     }
-    if (effect.field == "weakenShare")
+    if (field == "weakenShare")
     {
-        return Change(action.weakenShare, effect);
+        return Change(action.weakenShare, scale, add);
     }
-    if (effect.field == "lingerShare")
+    if (field == "lingerShare")
     {
-        return Change(action.lingerShare, effect);
+        return Change(action.lingerShare, scale, add);
     }
-    if (effect.field == "absorbedShare")
+    if (field == "absorbedShare")
     {
-        return Change(action.absorbedShare, effect);
+        return Change(action.absorbedShare, scale, add);
     }
-    if (effect.field == "streakShare")
+    if (field == "streakShare")
     {
-        return Change(action.streakShare, effect);
+        return Change(action.streakShare, scale, add);
     }
-    if (effect.field == "aimPenalty")
+    if (field == "aimPenalty")
     {
-        return Change(action.aimPenalty, effect);
+        return Change(action.aimPenalty, scale, add);
     }
-    if (effect.field == "moveScale")
+    if (field == "moveScale")
     {
-        return Change(action.moveScale, effect);
+        return Change(action.moveScale, scale, add);
     }
-    if (effect.field == "exposeScale")
+    if (field == "exposeScale")
     {
-        return Change(action.exposeScale, effect);
+        return Change(action.exposeScale, scale, add);
     }
-    if (effect.field == "splashShare")
+    if (field == "splashShare")
     {
-        return Change(action.splashShare, effect);
+        return Change(action.splashShare, scale, add);
     }
-    if (effect.field == "splashRadius")
+    if (field == "splashRadius")
     {
-        return Change(action.splashRadius, effect);
+        return Change(action.splashRadius, scale, add);
     }
-    if (effect.field == "healAllyShare")
+    if (field == "healAllyShare")
     {
-        return Change(action.healAllyShare, effect);
+        return Change(action.healAllyShare, scale, add);
     }
-    if (effect.field == "healSelfShare")
+    if (field == "healSelfShare")
     {
-        return Change(action.healSelfShare, effect);
+        return Change(action.healSelfShare, scale, add);
     }
-    if (effect.field == "alsoEmpowers")
+    if (field == "alsoEmpowers")
     {
-        return Change(action.alsoEmpowers, effect);
+        return Change(action.alsoEmpowers, scale, add);
     }
-    if (effect.field == "cost")
+    if (field == "cost")
     {
-        return Change(action.cost, effect);
+        return Change(action.cost, scale, add);
     }
-    if (effect.field == "count")
+    if (field == "count")
     {
-        return Change(action.count, effect);
+        return Change(action.count, scale, add);
     }
-    if (effect.field == "rounds")
+    if (field == "rounds")
     {
-        return Change(action.rounds, effect);
+        return Change(action.rounds, scale, add);
     }
-    if (effect.field == "lingerTurns")
+    if (field == "lingerTurns")
     {
-        return Change(action.lingerTurns, effect);
+        return Change(action.lingerTurns, scale, add);
     }
-    if (effect.field == "cooldown")
+    if (field == "cooldown")
     {
-        return Change(action.cooldown, effect);
+        return Change(action.cooldown, scale, add);
     }
-    if (effect.field == "usesPerFight")
+    if (field == "usesPerFight")
     {
-        return Change(action.usesPerFight, effect);
+        return Change(action.usesPerFight, scale, add);
     }
-    if (effect.field == "dazes")
+    if (field == "dazes")
     {
-        return Change(action.dazes, effect);
+        return Change(action.dazes, scale, add);
     }
-    if (effect.field == "pierces")
+    if (field == "pierces")
     {
-        return Change(action.pierces, effect);
+        return Change(action.pierces, scale, add);
     }
-    if (effect.field == "ignoresArmor")
+    if (field == "ignoresArmor")
     {
-        return Change(action.ignoresArmor, effect);
+        return Change(action.ignoresArmor, scale, add);
     }
-    if (effect.field == "needsCover")
+    if (field == "needsCover")
     {
-        return Change(action.needsCover, effect);
+        return Change(action.needsCover, scale, add);
     }
-    if (effect.field == "oncePerTurn")
+    if (field == "oncePerTurn")
     {
-        return Change(action.oncePerTurn, effect);
+        return Change(action.oncePerTurn, scale, add);
+    }
+    if (field == "charge")
+    {
+        return Change(action.charge, scale, add);
     }
     return false;
 }
 
+namespace
+{
 bool ChangeUnit(UnitSpec& unit, const MilestoneEffect& effect)
 {
     if (effect.field == "health")
     {
-        return Change(unit.health, effect);
+        return Change(unit.health, effect.scale, effect.add);
     }
     if (effect.field == "moveMeters")
     {
-        return Change(unit.moveMeters, effect);
+        return Change(unit.moveMeters, effect.scale, effect.add);
     }
     if (effect.field == "perception")
     {
-        return Change(unit.perception, effect);
+        return Change(unit.perception, effect.scale, effect.add);
     }
     if (effect.field == "armor")
     {
-        return Change(unit.armor, effect);
+        return Change(unit.armor, effect.scale, effect.add);
     }
     if (effect.field == "carriedShieldHealth")
     {
-        return Change(unit.carriedShieldHealth, effect);
+        return Change(unit.carriedShieldHealth, effect.scale, effect.add);
     }
     if (effect.field == "actionPoints")
     {
-        return Change(unit.actionPoints, effect);
+        return Change(unit.actionPoints, effect.scale, effect.add);
     }
     return false;
 }
@@ -282,9 +288,9 @@ bool ReadEffect(const JsonValue& value, std::string_view source, const UnitCatal
     reader.Number("add", out.add, -1000.0, 1000.0, false);
     UnitSpec anyUnit;
     ActionSpec anyAction;
-    const bool isKnown = out.kind == Kind::Action ? ChangeAction(anyAction, out)
+    const bool isKnown = out.kind == Kind::Action ? ChangeAction(anyAction, out.field, out.scale, out.add)
         : out.kind == Kind::Reaction              ? out.field == "reduction" || out.field == "range"
-        : out.kind == Kind::Summon                ? ChangeUnit(anyUnit, out) || ChangeAction(anyAction, out)
+        : out.kind == Kind::Summon                ? ChangeUnit(anyUnit, out) || ChangeAction(anyAction, out.field, out.scale, out.add)
                                                   : ChangeUnit(anyUnit, out);
     if (reader.Ok() && !isKnown)
     {
@@ -380,7 +386,7 @@ bool ApplyMilestone(UnitSpec& unit, const MilestoneSpec& milestone)
         case Kind::Action:
             for (ActionSpec& action : unit.actions)
             {
-                found = (Matches(action, effect.target) && ChangeAction(action, effect)) || found;
+                found = (Matches(action, effect.target) && ChangeAction(action, effect.field, effect.scale, effect.add)) || found;
             }
             break;
         case Kind::Reaction:
@@ -388,7 +394,7 @@ bool ApplyMilestone(UnitSpec& unit, const MilestoneSpec& milestone)
             {
                 if (reaction.id == effect.target)
                 {
-                    found = Change(effect.field == "range" ? reaction.range : reaction.reduction, effect);
+                    found = Change(effect.field == "range" ? reaction.range : reaction.reduction, effect.scale, effect.add);
                 }
             }
             break;
@@ -401,7 +407,7 @@ bool ApplyMilestone(UnitSpec& unit, const MilestoneSpec& milestone)
                     found = ChangeUnit(construct, effect);
                     for (ActionSpec& own : construct.actions)
                     {
-                        found = (!found && ChangeAction(own, effect)) || found;
+                        found = (!found && ChangeAction(own, effect.field, effect.scale, effect.add)) || found;
                     }
                     action.summonSpec = std::make_shared<const UnitSpec>(std::move(construct));
                 }
