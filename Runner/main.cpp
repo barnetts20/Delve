@@ -391,6 +391,10 @@ bool LoadDelve(const std::string& partyList, TestFight& fight, delve::DelveSetti
         return false;
     }
     settings.startStrength = smallGroups ? 1.35 : 1.0;
+    if (const char* back = std::getenv("DELVE_FOUND_BACK_EVERY"))
+    {
+        settings.foundCardsBackEvery = std::atoi(back);
+    }
     if (const char* restoreEvery = std::getenv("DELVE_RESTORE_EVERY")) // to compare spacings without rebuilding
     {
         settings.restoreEvery = std::atoi(restoreEvery);
@@ -478,7 +482,7 @@ int CheckGenerator(int count)
     for (int i = 0; i < count; ++i)
     {
         delve::CardOrder order;
-        order.power = 20.0 + std::floor(41.0 * random.NextUnit());
+        order.power = delve::kStarterPower + std::floor(66.0 * random.NextUnit());
         delve::CardReceipt receipt;
         const delve::CardSpec card = delve::GenerateCard(rules, fight.catalog, order, random, &receipt);
         for (const std::string& problem : delve::CheckCard(card, receipt, fight.catalog))
@@ -524,7 +528,7 @@ int PrintGenerated(int count, double power, std::uint64_t seed)
     for (int i = 0; i < count; ++i)
     {
         delve::CardOrder order;
-        order.power = power > 0.0 ? power : 20.0 + std::floor(41.0 * random.NextUnit());
+        order.power = power > 0.0 ? power : delve::kStarterPower + std::floor(66.0 * random.NextUnit());
         delve::CardReceipt receipt;
         const delve::CardSpec card = delve::GenerateCard(rules, fight.catalog, order, random, &receipt);
         const std::vector<std::string> players = PlayersOf(card, fight.catalog);
@@ -786,7 +790,7 @@ int WriteReviewData(const std::string& path, int situations, int generated)
     for (int written = 0; written < generated;)
     {
         delve::CardOrder order;
-        order.power = 20.0 + 10.0 * (written % 5);
+        order.power = 35.0 + 13.75 * (written % 5);
         delve::CardReceipt receipt;
         const delve::CardSpec card = delve::GenerateCard(rules, fight.catalog, order, random, &receipt);
         const std::vector<std::string> players = PlayersOf(card, fight.catalog);
@@ -834,7 +838,7 @@ int RunGeneratorReport(int count, int situations, double power)
     {
         Sample sample;
         delve::CardOrder order;
-        order.power = power > 0.0 ? power : 20.0 + std::floor(41.0 * random.NextUnit());
+        order.power = power > 0.0 ? power : delve::kStarterPower + std::floor(66.0 * random.NextUnit());
         sample.card = delve::GenerateCard(rules, fight.catalog, order, random, &sample.receipt);
         const std::vector<std::string> players = PlayersOf(sample.card, fight.catalog);
         if (!players.empty())
@@ -1175,7 +1179,7 @@ int main(int argc, char** argv)
         const std::string party = argc > 3 ? argv[3] : "";
         const bool withCards = std::string(argv[argc - 1]) == "cards";
         const std::string last = argv[argc - 1];
-        const double generated = last.rfind("generated", 0) == 0 ? std::max(20.0, std::atof(last.substr(9).c_str())) : 0.0;
+        const double generated = last.rfind("generated", 0) == 0 ? std::max(delve::kStarterPower, std::atof(last.substr(9).c_str())) : 0.0;
         return RunDelves(argc > 2 ? std::atoi(argv[2]) : 50, party == "cards" || party == last ? "" : party, withCards, generated);
     }
     if (command == "cards")

@@ -88,6 +88,8 @@ struct Unit
     double aimPenalty = 1.0;
     double moveScale = 1.0;
     std::vector<LingeringDamage> lingering;
+    int maintained = -1;       // index of the action it keeps up
+    int maintainedTurns = 0;   // how many more times that happens
     int summonerId = kNoCreature; // only for constructs, which wait off the field until summoned
 };
 
@@ -180,6 +182,9 @@ DELVECORE_API double PassiveValue(const Unit& unit, PassiveKind kind);
 
 // Standing, and not hidden from that team.
 DELVECORE_API bool IsTargetable(const Unit& target, int byTeam);
+
+// Something this unit has summoned that still stands, or null.
+DELVECORE_API const Unit* StandingSummon(const CombatState& state, int unitId);
 
 // Damage of each hit, with hiding and other bonuses counted in.
 DELVECORE_API double HitDamage(const Unit& attacker, const ActionSpec& action);

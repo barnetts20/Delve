@@ -34,6 +34,7 @@ struct CardChange
     {
         Number,    // scales, then adds to, a number
         Type,      // another damage type
+        Extra,     // more damage of another type on every hit that hurts
         OneShot,   // all projectiles in one
         Explosive  // all projectiles in one that explodes; set a radius along with it
     };
@@ -53,11 +54,13 @@ struct CardPart
     std::vector<CardChange> changes;
 };
 
+inline constexpr double kStarterPower = 25.0;
+
 struct CardSpec
 {
     std::string id;
     int cost = 1;
-    double power = 20.0; // points per action point, once everything is awake; a basic attack is worth 10
+    double power = kStarterPower; // points per action point, once everything is awake; a basic attack is worth 10
     std::vector<Requirement> needs; // never a stat, so a card can't be dead because of a low one
     bool usesWeapon = false;        // starts from the basic attack of the weapon it needs, and gets stronger with it
     ActionSpec action;              // where it starts otherwise

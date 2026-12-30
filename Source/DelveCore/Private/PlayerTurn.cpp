@@ -54,6 +54,10 @@ std::string WhyNotSelf(const CombatState& state, const Unit& unit, const ActionS
         }
         return "Too much in the open";
     }
+    if (action.kind == ActionKind::Mind)
+    {
+        return "No enemy in sight";
+    }
     return action.kind == ActionKind::Heal ? "Nobody in range is hurt" : "Can't be used now";
 }
 
@@ -124,9 +128,9 @@ Targeting TargetingOf(const ActionSpec& action)
 {
     switch (action.kind)
     {
+    case ActionKind::Mind: return action.everyoneSeen ? Targeting::Self : Targeting::Enemy;
     case ActionKind::Projectile:
     case ActionKind::Melee:
-    case ActionKind::Mind:
     case ActionKind::Shove:
     case ActionKind::Mark:
     case ActionKind::Catalyze:
@@ -327,7 +331,10 @@ std::string DescribeAction(const ActionSpec& action)
         text = damage + (action.arcDegrees > 0.0 ? " to everyone in a " + Number(action.arcDegrees) + " degree arc" : "") + ", reach " +
             Number(action.range) + " m.";
         break;
-    case ActionKind::Mind: text = damage + " to an enemy you can see" + within + ". Never misses."; break;
+    case ActionKind::Mind:
+        text = damage + (action.everyoneSeen ? " to every enemy you can see" : " to an enemy you can see") + within + ". Never misses." +
+            (action.turnsTarget ? " Then it attacks the nearest creature on its own side, if it can." : "");
+        break;
     case ActionKind::Blast:
         text = damage + " to everyone" + around + (action.aroundUser ? " of you, but not you." : " of a point, up to " + Number(action.range) + " m away.");
         break;
@@ -340,13 +347,14 @@ std::string DescribeAction(const ActionSpec& action)
         text = (action.radius > 0.0 ? "Every ally" + around : "An ally" + within) + " absorbs the next " + Number(action.amount) + " damage.";
         break;
     case ActionKind::Heal:
-        text = (action.radius > 0.0 ? "Every ally" + around : "An ally" + within) + " regains " + Number(action.amount) + " health.";
+        text = (action.radius > 0.0 ? "Every ally" + around : "An ally" + within) + " regains " + Number(action.amount) + " health." +
+            (action.repeats > 0 ? " Happens again at the start of your next " + Turns(action.repeats) + ", unless you lose health." : "");
         break;
     case ActionKind::Mark: text = "Allies aim twice as well at one enemy" + within +
         (action.exposeScale > 1.0 ? ", and it takes " + Percent(action.exposeScale - 1.0) + " more damage" : "") + ".";
         break;
     case ActionKind::RaiseWall: text = "A barrier " + Number(action.radius * 2.0) + " m wide that only stops enemy shots, until your next turn."; break;
-    case ActionKind::HelpUp: text = "Gets a fallen ally next to you back up with " + Percent(action.amount) + " health."; break;
+    case ActionKind::HelpUp: text = "Gets a fallen ally" + within + " back up with " + Percent(action.amount) + " health."; break;
     case ActionKind::Challenge: text = "Every enemy" + around + " must attack you if it can, until your next turn." +
         (action.amount > 0.0 ? " You absorb the next " + Number(action.amount) + " damage." : "");
         break;
@@ -368,6 +376,14 @@ std::string DescribeAction(const ActionSpec& action)
     if (action.charge > 0.0)
     {
         text += " First runs up to " + Number(action.charge) + " m to the target.";
+    }
+    if (action.shattersSummon)
+    {
+        text += " If your double is standing, it shatters with a blast of its own.";
+    }
+    if (action.extraDamage > 0.0)
+    {
+        text += " Each hit that hurts does another " + Number(action.extraDamage) + " " + DamageWord(action.extraType) + "damage.";
     }
     if (action.pierces > 0)
     {
@@ -470,6 +486,7 @@ std::vector<std::string> StatusLabels(const CombatState& state, const Unit& unit
     addIf(unit.dazed > 0, "Dazed");
     addIf(unit.weakened > 0.0, "Weakened " + Percent(unit.weakened));
     addIf(unit.armorLost > 0.0, "Armor -" + Number(unit.armorLost));
+    addIf(unit.maintainedTurns > 0, "Keeps healing for " + Turns(unit.maintainedTurns));
     addIf(unit.bonusDamage > 0.0, "Next attack +" + Number(unit.bonusDamage));
     return labels;
 }

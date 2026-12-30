@@ -12,6 +12,9 @@
 // A point is a tenth of what a basic attack does with one action point.
 namespace delve
 {
+inline constexpr double kLeastFound = 35.0; // power of the weakest card to find after a fight
+inline constexpr double kMostPower = 90.0;
+
 // A number that depends on how strong something rolled, from 0 to 1.
 struct RolledNumber
 {
@@ -30,7 +33,7 @@ struct CardBase
     std::vector<int> costs;
     std::vector<Requirement> needs;
     double bonus = 0.0;     // extra budget, for a narrow requirement
-    double mostPower = 60.0; // for actions that few modifiers suit
+    double mostPower = 90.0; // for actions that few modifiers suit
     bool usesWeapon = false;
     ActionSpec action;       // for a weapon, only its kind matters
     std::string coreField;   // what the core points buy
@@ -85,7 +88,7 @@ struct CardRules
 
 struct CardOrder
 {
-    double power = 20.0;                     // 20 is a starter card, 60 the strongest there is
+    double power = kLeastFound;              // kStarterPower is a starter card, kMostPower the strongest there is
     std::string base;                        // empty for any
     const std::vector<UnitSpec>* party = nullptr; // when set, the card suits at least one of them
 };
@@ -103,9 +106,6 @@ struct CardReceipt
     double budget = 0.0;
     std::vector<Line> lines;
 };
-
-inline constexpr double kStarterPower = 20.0;
-inline constexpr double kMostPower = 60.0;
 
 DELVECORE_API bool LoadCardRules(std::string_view json, std::string_view source, const UnitCatalog& units, CardRules& out, std::string& error);
 

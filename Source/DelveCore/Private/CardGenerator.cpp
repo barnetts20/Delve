@@ -16,8 +16,8 @@ namespace
 {
 // The level that wakes each modifier, and the power a card has once it is awake.
 constexpr std::array<int, 9> kWakeLevels{1, 1, 3, 5, 7, 10, 13, 16, 19};
-constexpr std::array<double, 9> kPowerAwake{30.0, 30.0, 34.0, 38.0, 42.0, 46.0, 50.0, 55.0, 60.0};
-constexpr double kSmallestStep = 2.0;     // power; anything less isn't worth a modifier
+constexpr std::array<double, 9> kPowerAwake{45.0, 45.0, 51.0, 57.0, 63.0, 69.0, 75.0, 82.0, 90.0};
+constexpr double kSmallestStep = 3.0;     // power; anything less isn't worth a modifier
 constexpr double kLeastCoreShare = 0.45;  // of what a card has at level 1
 constexpr double kStatChance = 0.35;
 constexpr double kStatDiscount = 0.85;
@@ -325,9 +325,9 @@ double AwakePower(int level) { return kPowerAwake[static_cast<std::size_t>(std::
 
 double RollPower(int fightsWon, RandomStream& random)
 {
-    const double most = std::min(kMostPower, 26.0 + 1.3 * fightsWon);
+    const double most = std::min(kMostPower, 41.0 + 2.0 * fightsWon);
     const double roll = random.NextUnit();
-    return std::round(kStarterPower + 2.0 + (most - kStarterPower - 2.0) * std::pow(roll, 1.3));
+    return std::round(kLeastFound + (most - kLeastFound) * std::pow(roll, 1.3));
 }
 
 CardSpec GenerateCard(const CardRules& rules, const UnitCatalog& units, const CardOrder& order, RandomStream& random, CardReceipt* receipt)
@@ -380,7 +380,7 @@ CardSpec GenerateCard(const CardRules& rules, const UnitCatalog& units, const Ca
             Requirement need;
             need.kind = Requirement::Kind::Stat;
             need.stat = rolled.modifier->stat;
-            need.minimum = 11.0 + std::floor((card.power / 10.0 + 1.0) * random.NextUnit());
+            need.minimum = 11.0 + std::floor((card.power / 15.0 + 1.0) * random.NextUnit());
             rolled.stat = need;
         }
     };
@@ -408,7 +408,7 @@ CardSpec GenerateCard(const CardRules& rules, const UnitCatalog& units, const Ca
 
     // What the card has at level 1: a core, and up to two modifiers that take a share of the points.
     const double first = std::min(card.power, kPowerAwake[0]) * card.cost * bonus;
-    const std::size_t early = card.power < 24.0 ? (random.NextUnit() < 0.75 ? 1 : 2) : 2;
+    const std::size_t early = card.power < 32.0 ? (random.NextUnit() < 0.75 ? 1 : 2) : 2;
     std::vector<Rolled> chosen;
     Tally tally;
     tally.core = first;

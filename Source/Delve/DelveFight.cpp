@@ -246,6 +246,7 @@ void ADelveFight::NewRun()
 
 	delve::DelveSettings Settings;
 	Settings.restoreEvery = RestoreEvery;
+	Settings.foundCardsBackEvery = FoundCardsBackEvery;
 	Settings.growthPerFight = GrowthPerFight;
 	Settings.foundCards = bFindCards ? &CardRules : nullptr;
 	Settings.units = &Catalog;

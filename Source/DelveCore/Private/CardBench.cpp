@@ -54,6 +54,16 @@ double StandingOf(const CombatState& state)
         standing += side * (unit.health - LingeringTotal(unit)) * carry + side * std::min(unit.shield, unit.spec.health * 0.5) * 0.75;
         standing += side * (unit.bonusDamage * 0.7 + (unit.hidden ? 8.0 : 0.0)) - side * WorthOfHinder(unit);
         standing += unit.challengedBy != kNoCreature ? -side * 3.0 : 0.0;
+        if (unit.maintainedTurns > 0)
+        {
+            // It may be interrupted, and allies move apart.
+            const ActionSpec& heal = unit.spec.actions[static_cast<std::size_t>(unit.maintained)];
+            for (const Unit& ally : state.units)
+            {
+                const bool reached = ally.team == unit.team && ally.standing && !ally.spec.isConstruct && GapBetween(ally.body, unit.body) <= heal.radius;
+                standing += reached ? side * std::min(heal.amount * unit.maintainedTurns, ally.spec.health - ally.health) * 0.65 * carry : 0.0;
+            }
+        }
         for (const HazardArea& hazard : state.hazards)
         {
             const bool inside = std::hypot(unit.body.feet.x - hazard.center.x, unit.body.feet.y - hazard.center.y) <= hazard.radius + unit.body.radius;
@@ -155,6 +165,10 @@ double CardBench::AverageWorth(const Subject& subject, const std::vector<ActionS
         unit.usesSpent.assign(actions.size(), 0);
         unit.readyOnTurn.assign(actions.size(), 0);
         unit.actionPoints = actionPoints;
+        for (Unit& other : state.units)
+        {
+            other.maintainedTurns = 0;
+        }
         if (actions.size() == 1 && actions.front().kind == ActionKind::Heal)
         {
             for (Unit& ally : state.units)

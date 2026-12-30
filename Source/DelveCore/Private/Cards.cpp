@@ -143,6 +143,13 @@ namespace
 bool ReadChange(const JsonValue& value, std::string_view source, CardChange& out, std::string& error)
 {
     ObjectReader reader(value, source, error);
+    if (value.Find("extraDamage") != nullptr)
+    {
+        out.kind = CardChange::Kind::Extra;
+        reader.Number("extraDamage", out.add, 0.0, 1000.0, true);
+        reader.Choice<DamageType>("extraType", out.type, kDamageTypes);
+        return reader.Finish();
+    }
     if (value.Find("damageType") != nullptr)
     {
         out.kind = CardChange::Kind::Type;
@@ -464,6 +471,10 @@ void WriteAction(LineWriter& out, const ActionSpec& action)
     {
         out.Text("lingerType", NameIn(kDamageTypes, action.lingerType));
     }
+    if (action.extraType != usual.extraType)
+    {
+        out.Text("extraType", NameIn(kDamageTypes, action.extraType));
+    }
     out.Number("cost", action.cost);
     out.Flag("oncePerTurn", action.oncePerTurn);
     out.Number("range", action.range, usual.range);
@@ -488,6 +499,11 @@ void WriteAction(LineWriter& out, const ActionSpec& action)
     out.Number("alsoEmpowers", action.alsoEmpowers, usual.alsoEmpowers);
     out.Flag("drawsFire", action.drawsFire);
     out.Flag("aroundUser", action.aroundUser);
+    out.Flag("shattersSummon", action.shattersSummon);
+    out.Flag("everyoneSeen", action.everyoneSeen);
+    out.Flag("turnsTarget", action.turnsTarget);
+    out.Number("extraDamage", action.extraDamage, usual.extraDamage);
+    out.Number("repeats", action.repeats, usual.repeats);
     out.Number("charge", action.charge, usual.charge);
     if (!action.summons.empty())
     {
@@ -502,7 +518,7 @@ std::string WriteCard(const CardSpec& card)
     LineWriter out;
     out.Open();
     out.Text("id", card.id);
-    out.Number("power", card.power, 20.0);
+    out.Number("power", card.power, kStarterPower);
     WriteNeeds(out, card.needs);
     if (card.usesWeapon)
     {
@@ -529,6 +545,10 @@ std::string WriteCard(const CardSpec& card)
                 switch (change.kind)
                 {
                 case CardChange::Kind::Type: out.Text("damageType", NameIn(kDamageTypes, change.type)); break;
+                case CardChange::Kind::Extra:
+                    out.Number("extraDamage", change.add);
+                    out.Text("extraType", NameIn(kDamageTypes, change.type));
+                    break;
                 case CardChange::Kind::OneShot: out.Text("becomes", "oneShot"); break;
                 case CardChange::Kind::Explosive: out.Text("becomes", "explosive"); break;
                 case CardChange::Kind::Number:
@@ -630,6 +650,10 @@ ActionSpec MakeCardAction(const CardSpec& card, const UnitSpec& unit)
             case CardChange::Kind::Type:
                 action.damageType = change.type;
                 action.lingerType = DamageType::Plain;
+                break;
+            case CardChange::Kind::Extra:
+                action.extraDamage += change.add;
+                action.extraType = change.type;
                 break;
             case CardChange::Kind::OneShot:
             case CardChange::Kind::Explosive:

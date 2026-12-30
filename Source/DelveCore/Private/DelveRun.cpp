@@ -115,6 +115,11 @@ int FinishFight(DelveRun& run, CombatState& state, CombatEvents& events)
         DelveRun::Member& member = run.members[i];
         member.health = restores ? run.party[i].health : state.units[i].health;
         member.spentCards = restores ? std::vector<int>{} : SpentCards(state.units[i]);
+        if (run.settings.foundCardsBackEvery > 0 && run.fightsWon % run.settings.foundCardsBackEvery == 0)
+        {
+            const DeckSpec* deck = run.party[i].deck.get();
+            std::erase_if(member.spentCards, [deck](int slot) { return deck->cards[static_cast<std::size_t>(slot)]->power > kStarterPower; });
+        }
     }
     return winner;
 }

@@ -120,6 +120,12 @@ struct ActionSpec
     bool needsCover = false;   // for Hide
     bool drawsFire = false;    // for Suppress: also challenges everyone it hits
     bool aroundUser = false;   // for Blast: centered on the user, who isn't hurt by it
+    bool shattersSummon = false; // for Blast: something the user summoned goes off too, in the same way, and is used up
+    bool everyoneSeen = false; // for Mind: every enemy in range that the user can see
+    bool turnsTarget = false;  // for Mind: the target then attacks whoever is closest on its own side
+    double extraDamage = 0.0;  // on top of each hit that hurts, with a type of its own; armor doesn't help against it
+    DamageType extraType = DamageType::Plain;
+    int repeats = 0;           // for Heal: happens again at the start of this many more turns, until the user loses health
     double charge = 0.0;       // for Melee: meters the user can run to reach the target, on top of its movement
     int deckSlot = -1;         // for cards: which one of the deck this is
     std::string blocked;       // why it can't be used at all, such as a card without its weapon

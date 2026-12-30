@@ -29,7 +29,9 @@ const char* const kUnitsJson = R"({
   "units": [
     { "id": "defender", "class": "fighter", "health": 50, "moveMeters": 6, "perception": 10, "stats": { "strength": 15 }, "initiative": 20, "actionPoints": 3, "equipment": ["mace", "shield"], "actions": [] },
     { "id": "esper", "class": "sorcerer", "health": 30, "moveMeters": 6, "perception": 10, "initiative": 19, "actionPoints": 3, "equipment": ["rifle"], "actions": [] },
-    { "id": "dummy", "health": 500, "moveMeters": 0, "perception": 10, "initiative": 1, "actionPoints": 1, "actions": [] }
+    { "id": "dummy", "health": 500, "moveMeters": 0, "perception": 10, "initiative": 1, "actionPoints": 1, "actions": [] },
+    { "id": "brute", "health": 500, "moveMeters": 0, "perception": 10, "initiative": 0, "actionPoints": 1, "actions": [{ "id": "claw", "kind": "melee", "cost": 1, "range": 1, "damage": 20 }] },
+    { "id": "image", "health": 5, "moveMeters": 0, "perception": 10, "initiative": 0, "actionPoints": 1, "isConstruct": true, "actions": [] }
   ],
   "testParty": ["defender"], "testEnemies": ["dummy"]
 })";
@@ -47,7 +49,13 @@ const char* const kCardsJson = R"({
     { "id": "stand", "needs": [{ "subclass": ["defender"] }, { "gear": ["shield"] }], "action": { "kind": "challenge", "cost": 1, "radius": 20, "amount": 15 } },
     { "id": "charge", "needs": [{ "gear": ["melee weapon"] }], "usesWeapon": true, "cost": 1, "parts": [{ "text": "Runs", "changes": [{ "field": "charge", "add": 8 }] }] },
     { "id": "nova", "action": { "kind": "blast", "cost": 1, "aroundUser": true, "range": 1, "radius": 4, "damage": 7 } },
-    { "id": "bandage", "action": { "kind": "heal", "cost": 1, "range": 2, "amount": 10 } }
+    { "id": "bandage", "action": { "kind": "heal", "cost": 1, "range": 2, "amount": 10 } },
+    { "id": "holyBlow", "needs": [{ "gear": ["melee weapon"] }], "usesWeapon": true, "cost": 1, "parts": [{ "text": "Holy", "changes": [{ "extraDamage": 8, "extraType": "holy" }] }] },
+    { "id": "nightmare", "action": { "kind": "mind", "cost": 1, "range": 10, "damage": 9, "everyoneSeen": true } },
+    { "id": "falseFriend", "action": { "kind": "mind", "cost": 1, "range": 10, "damage": 9, "turnsTarget": true } },
+    { "id": "conjure", "action": { "kind": "summon", "cost": 1, "range": 10, "summons": "image" } },
+    { "id": "shatter", "action": { "kind": "blast", "cost": 1, "range": 12, "radius": 1, "damage": 6, "coneScale": 0, "shattersSummon": true } },
+    { "id": "prayer", "action": { "kind": "heal", "cost": 1, "range": 8, "radius": 8, "amount": 5, "repeats": 2 } }
   ],
   "decks": [{ "unit": "defender", "cards": { "brace": 10, "anyBlow": 15 } }]
 })";
@@ -286,6 +294,105 @@ void NewCardEffectsWork(TestContext& test)
     test.IsTrue(state.units[1].challengedBy == 1, "and challenges the enemy");
 }
 
+void TrickCardsWork(TestContext& test)
+{
+    const Content content = Load(test);
+    CombatEvents events;
+    CombatState state = Start({With(content, "defender", "holyBlow")}, content, {6.2, 5.0, 0.0}, events);
+    test.IsTrue(UseAction(state, 1, FirstCard(Hero(state)), {2, {}}, events), "a blow with something extra lands");
+    test.IsNear(state.units[1].health, 482.0, 1e-9, "and does the weapon's 10 and 8 more");
+
+    // Two enemies next to each other, and a third out of range.
+    Arena arena;
+    arena.bounds = {0.0, 0.0, 30.0, 10.0};
+    arena.obstacles.push_back({100, {15.0, 5.0, -0.1}, {15.0, 5.0, 0.1}});
+    arena.partySpots = {{5.0, 5.0, 0.0}};
+    arena.enemySpots = {{11.0, 4.0, 0.0}, {11.0, 5.4, 0.0}, {25.0, 5.0, 0.0}};
+    const auto three = [&](UnitSpec hero)
+    {
+        CombatState made = StartCombat(arena, {std::move(hero)},
+            {*content.units.Find("brute"), *content.units.Find("dummy"), *content.units.Find("dummy")}, {0.0, 10.0, 0.0, 0.0, 0.0}, 3);
+        StartNextTurn(made, events);
+        return made;
+    };
+    state = three(With(content, "defender", "nightmare"));
+    test.IsTrue(UseAction(state, 1, FirstCard(Hero(state)), {1, {}}, events), "a nightmare needs no target");
+    test.IsTrue(state.units[1].health == 491.0 && state.units[2].health == 491.0, "it strikes every enemy in sight");
+    test.IsNear(state.units[3].health, 500.0, 1e-9, "but nobody beyond its range");
+
+    state = three(With(content, "defender", "falseFriend"));
+    test.IsTrue(UseAction(state, 1, FirstCard(Hero(state)), {2, {}}, events), "a turned enemy is struck");
+    test.IsNear(state.units[1].health, 491.0, 1e-9, "first by the card");
+    test.IsNear(state.units[2].health, 480.0, 1e-9, "then it claws its neighbor");
+    test.IsTrue(!state.units[2].hurtBy.empty() && state.units[2].hurtBy.back().sourceId == 1, "and the user gets the credit");
+
+    // The double goes off too, wherever it stands.
+    UnitSpec illusionist = With(content, "defender", "shatter");
+    DeckSpec deck = *illusionist.deck;
+    deck.cards[0] = content.cards.Find("conjure");
+    illusionist.deck = std::make_shared<const DeckSpec>(deck);
+    state = three(illusionist);
+    const auto image = std::find_if(state.units.begin(), state.units.end(), [](const Unit& unit) { return unit.summonerId == 1; });
+    test.IsTrue(image != state.units.end(), "a card that summons brings its construct along");
+    if (image == state.units.end())
+    {
+        return;
+    }
+    const int imageId = image->id;
+    test.IsTrue(UseAction(state, 1, FirstCard(Hero(state)), {kNoCreature, {11.0, 5.4, 0.0}}, events), "it works without a double");
+    test.IsNear(state.units[2].health, 494.0, 1e-9, "once");
+    state = three(illusionist);
+    Unit& standing = *FindUnit(state, imageId);
+    standing.standing = true;
+    standing.health = 5.0;
+    standing.body.feet = {11.8, 5.4, 0.0};
+    state.world.creatures.push_back(standing.body);
+    test.IsTrue(UseAction(state, 1, FirstCard(Hero(state)), {kNoCreature, {11.0, 5.4, 0.0}}, events), "and with one");
+    test.IsNear(state.units[2].health, 488.0, 1e-9, "twice");
+    test.IsTrue(!standing.standing, "which uses the double up");
+
+    // A prayer goes on by itself.
+    state = Start({With(content, "defender", "prayer")}, content, {15.0, 5.0, 0.0}, events);
+    state.units[0].health = 20.0;
+    test.IsTrue(UseAction(state, 1, FirstCard(Hero(state)), {1, {}}, events), "a prayer heals");
+    const auto nextTurn = [&]
+    {
+        StartNextTurn(state, events);
+        StartNextTurn(state, events);
+    };
+    nextTurn();
+    nextTurn();
+    test.IsNear(Hero(state).health, 35.0, 1e-9, "at once and on the next two turns");
+    nextTurn();
+    test.IsNear(Hero(state).health, 35.0, 1e-9, "and then it is over");
+    test.IsTrue(UseAction(state, 1, FirstCard(Hero(state)), {1, {}}, events), "another prayer");
+    state.units[0].lingering.push_back({2, 1.0, 1, DamageType::Heat});
+    nextTurn();
+    nextTurn();
+    test.IsNear(Hero(state).health, 39.0, 1e-9, "stops once its user loses health");
+}
+
+void FoundCardsComeFirst(TestContext& test)
+{
+    const Content content = Load(test);
+    UnitSpec unit = With(content, "defender", "brace");
+    DeckSpec deck = *unit.deck;
+    CardSpec found = *content.cards.Find("nova");
+    found.power = 50.0;
+    deck.cards[7] = std::make_shared<const CardSpec>(found);
+    unit.deck = std::make_shared<const DeckSpec>(deck);
+    for (int seed = 0; seed < 20; ++seed)
+    {
+        Arena arena;
+        arena.bounds = {0.0, 0.0, 20.0, 10.0};
+        arena.partySpots = {{5.0, 5.0, 0.0}};
+        arena.enemySpots = {{15.0, 5.0, 0.0}};
+        const CombatState state = StartCombat(arena, {unit}, {*content.units.Find("dummy")}, {0.0, 10.0, 0.0, 0.0, 0.0}, static_cast<std::uint64_t>(seed));
+        const std::vector<ActionSpec>& actions = Hero(state).spec.actions;
+        test.IsTrue(std::any_of(actions.begin(), actions.end(), [](const ActionSpec& action) { return action.deckSlot == 7; }), "a found card is in the opening hand");
+    }
+}
+
 void SpentCardsStayGoneUntilRestored(TestContext& test)
 {
     const Content content = Load(test);
@@ -339,7 +446,7 @@ const char* const kRulesJson = R"({
     { "id": "shot", "nouns": ["shot"], "costs": [1, 2], "needs": [{ "gear": ["gun"] }], "usesWeapon": true, "kind": "projectile" },
     { "id": "strike", "nouns": ["strike"], "costs": [1], "needs": [{ "gear": ["melee weapon"] }], "usesWeapon": true, "kind": "melee" },
     { "id": "bolt", "nouns": ["bolt"], "costs": [1, 2], "needs": [{ "class": ["sorcerer"] }], "action": { "kind": "projectile", "cost": 1, "range": 20, "damage": 10 }, "coreField": "damage", "corePerPoint": 1 },
-    { "id": "guard", "nouns": ["guard"], "costs": [1], "action": { "kind": "shield", "cost": 1, "range": 6, "amount": 10 }, "coreField": "amount", "corePerPoint": 0.8, "mostPower": 40 }
+    { "id": "guard", "nouns": ["guard"], "costs": [1], "action": { "kind": "shield", "cost": 1, "range": 6, "amount": 10 }, "coreField": "amount", "corePerPoint": 0.8, "mostPower": 60 }
   ],
   "modifiers": [
     { "id": "stronger", "word": "mighty", "text": "{0+%} stronger", "group": "stronger", "suits": ["projectile", "melee", "blast", "shield"], "changes": [{ "field": "core", "scale": [1.05, 1.6] }], "core": [0.05, 0.6] },
@@ -370,7 +477,7 @@ void GeneratedCardsFollowTheRules(TestContext& test)
     for (int i = 0; i < 3000; ++i)
     {
         CardOrder order;
-        order.power = 20.0 + i % 41;
+        order.power = kStarterPower + i % 66;
         CardReceipt receipt;
         const CardSpec card = GenerateCard(rules, content.units, order, random, &receipt);
         for (const std::string& problem : CheckCard(card, receipt, content.units))
@@ -387,7 +494,7 @@ void GeneratedCardsFollowTheRules(TestContext& test)
     test.IsTrue(WriteCard(GenerateCard(rules, content.units, {}, again)) == WriteCard(GenerateCard(rules, content.units, {}, same)),
         "the same seed gives the same card");
     test.IsTrue(AwakeModifiers(1) == 2 && AwakeModifiers(5) == 4 && AwakeModifiers(20) == 9, "the levels wake modifiers on schedule");
-    test.IsNear(AwakePower(10), 46.0, 1e-9, "and let the card use that much power");
+    test.IsNear(AwakePower(10), 69.0, 1e-9, "and let the card use that much power");
 }
 
 void FoundCardsSuitTheParty(TestContext& test)
@@ -458,6 +565,8 @@ void AddCardTests(std::vector<SelfTestEntry>& entries)
     entries.push_back({"Cards are never used for free", CardsAreNeverUsedForFree});
     entries.push_back({"New card effects work", NewCardEffectsWork});
     entries.push_back({"Spent cards stay gone until restored", SpentCardsStayGoneUntilRestored});
+    entries.push_back({"Trick cards work", TrickCardsWork});
+    entries.push_back({"Found cards come first", FoundCardsComeFirst});
     entries.push_back({"Card data is checked", CardDataIsChecked});
     entries.push_back({"Generated cards follow the rules", GeneratedCardsFollowTheRules});
     entries.push_back({"Found cards suit the party", FoundCardsSuitTheParty});

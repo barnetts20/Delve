@@ -573,11 +573,27 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 }
                 break;
             case ActionKind::Mind:
-                if (enemy && gap <= action.range && IsTargetAllowed(state, unit, action, other.id) &&
+                if (action.everyoneSeen)
+                {
+                    if (other.id == unit.id)
+                    {
+                        double value = 0.0;
+                        for (const Unit& seen : state.units)
+                        {
+                            const bool counts = seen.team != unit.team && IsTargetable(seen, unit.team) && GapBetween(unit.body, seen.body) <= action.range &&
+                                FindAimPoint(state.world, unit.id, seen.id).has_value();
+                            const double hinder = action.dazes > 0 && !seen.wasDazed ? kWorthOfADaze : action.aimPenalty > 1.0 ? 3.0 : 0.0;
+                            value += counts ? ValueOfHit(seen, action, HitDamage(unit, action)) + hinder : 0.0;
+                        }
+                        consider(value / PriceOf(action), index, {unit.id, unit.body.feet});
+                    }
+                }
+                else if (enemy && gap <= action.range && IsTargetAllowed(state, unit, action, other.id) &&
                     FindAimPoint(state.world, unit.id, other.id))
                 {
                     const double hinder = other.hinderedBy == kNoCreature && action.aimPenalty > 1.0 ? 3.0 : 0.0;
-                    consider((ValueOfHit(other, action, HitDamage(unit, action)) + hinder) / PriceOf(action), index,
+                    const double turned = action.turnsTarget ? 8.0 : 0.0;
+                    consider((ValueOfHit(other, action, HitDamage(unit, action)) + hinder + turned) / PriceOf(action), index,
                         {other.id, other.body.feet});
                 }
                 break;
@@ -591,13 +607,15 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                 }
                 else if (enemy && Length(other.body.feet - unit.body.feet) <= action.range && IsTargetAllowed(state, unit, action, other.id))
                 {
+                    const Unit* summon = action.shattersSummon ? StandingSummon(state, unit.id) : nullptr;
+                    const double second = summon != nullptr ? BlastValue(state, unit, unit.body.feet, action, summon->body.feet) : 0.0;
                     // Try the target itself, and the middle between it and each other enemy.
                     for (const Unit& near : state.units)
                     {
                         const Vec3 center = (other.body.feet + near.body.feet) * 0.5;
                         if (near.team == other.team && near.standing && Length(center - unit.body.feet) <= action.range)
                         {
-                            consider(BlastValue(state, unit, unit.body.feet, action, center) / PriceOf(action), index, {other.id, center});
+                            consider((BlastValue(state, unit, unit.body.feet, action, center) + second) / PriceOf(action), index, {other.id, center});
                         }
                     }
                 }
@@ -624,7 +642,7 @@ Choice ChooseAction(const CombatState& state, const Unit& unit, const std::vecto
                     {
                         const bool reached = ally.team == unit.team && ally.standing && !ally.spec.isConstruct &&
                             (ally.id == unit.id || GapBetween(unit.body, ally.body) <= action.radius);
-                        value += reached ? HealValue(ally, action.amount) : 0.0;
+                        value += reached ? HealValue(ally, action.amount * (1.0 + 0.6 * action.repeats)) : 0.0;
                     }
                     consider(value / PriceOf(action), index, {unit.id, unit.body.feet});
                 }

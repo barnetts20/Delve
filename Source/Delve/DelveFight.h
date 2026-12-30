@@ -125,6 +125,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "0"))
 	int32 RestoreEvery = 10;
 
+	/** Wins after which spent found cards come back. 0 waits for the restoration, like all other cards. */
+	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "0", EditCondition = "bUseCards && bFindCards"))
+	int32 FoundCardsBackEvery = 0;
+
 	/** How much stronger the enemies get after every win. 0.05 is 5%. */
 	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "0", ClampMax = "1"))
 	float GrowthPerFight = 0.05f;

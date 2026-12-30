@@ -22,6 +22,7 @@ struct DelveSettings
     double startStrength = 1.0;                     // multiplies enemy health and damage from the first fight
     double growthPerFight = 0.05;                   // added to enemy health and damage after every fight
     int restoreEvery = 10;                          // fights between full restorations; 0 for never
+    int foundCardsBackEvery = 0; // spent found cards return after this many wins; 0 waits for the restoration
     int fightLimit = 100;
     const CardRules* foundCards = nullptr;          // when set, every win brings a choice of new cards
     const UnitCatalog* units = nullptr;             // needed for that

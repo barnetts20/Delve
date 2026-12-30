@@ -160,6 +160,14 @@ bool ChangeAction(ActionSpec& action, std::string_view field, double scale, doub
     {
         return Change(action.charge, scale, add);
     }
+    if (field == "extraDamage")
+    {
+        return Change(action.extraDamage, scale, add);
+    }
+    if (field == "repeats")
+    {
+        return Change(action.repeats, scale, add);
+    }
     return false;
 }
 

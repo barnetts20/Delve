@@ -79,6 +79,15 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     reader.Flag("needsCover", out.needsCover);
     reader.Flag("drawsFire", out.drawsFire);
     reader.Flag("aroundUser", out.aroundUser);
+    reader.Flag("shattersSummon", out.shattersSummon);
+    reader.Flag("everyoneSeen", out.everyoneSeen);
+    reader.Flag("turnsTarget", out.turnsTarget);
+    reader.Number("extraDamage", out.extraDamage, 0.0, 1000.0, false);
+    if (value.Find("extraType") != nullptr)
+    {
+        reader.Choice<DamageType>("extraType", out.extraType, kDamageTypes);
+    }
+    reader.Whole("repeats", out.repeats, 1, 10, false);
     reader.Number("charge", out.charge, 0.0, 30.0, false);
     reader.Whole("cooldown", out.cooldown, 1, 20, false);
     if (out.kind == ActionKind::Summon)
