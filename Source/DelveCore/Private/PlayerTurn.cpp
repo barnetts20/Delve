@@ -369,7 +369,9 @@ std::string DescribeAction(const ActionSpec& action)
             (action.drawsFire ? " and must attack you if they can" : "") + ", until your next turn.";
         break;
     case ActionKind::Sanctuary: text = "Allies" + around + " of here take " + Number(action.amount) + " less damage from each hit, until your next turn."; break;
-    case ActionKind::Catalyze: text = "All damage over time on an enemy" + within + " strikes once more, right away."; break;
+    case ActionKind::Catalyze: text = "All damage over time on an enemy" + within + " strikes" +
+            (action.amount > 1.0 ? " with " + Number(action.amount) + " times its strength" : std::string(" once more")) + ", right away.";
+        break;
     case ActionKind::Summon: text = "Places a " + DisplayName(action.summons) + within + "."; break;
     case ActionKind::Analyze: text = "The party's next attack on one enemy" + within + " does " + Percent(action.amount) + " more damage."; break;
     }

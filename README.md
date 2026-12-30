@@ -19,7 +19,7 @@ The rules live in a core that runs with or without Unreal, so fights can be test
 ### Play a run
 
 1. Make a new **Basic** level and drag a **Delve Fight** actor into it, at 0, 0, 0.
-2. Press **Play**. It takes over the camera and the mouse. Win a fight and press N for the next one: wounds and spent cards carry over, and every tenth win restores both. After each win you can also take one of three generated cards; it replaces the weakest card in that character's deck.
+2. Press **Play**. It takes over the camera and the mouse. Win a fight and press N for the next one: wounds and spent cards carry over, and every tenth win restores both. After each win you can also take one of three generated cards; it replaces the weakest card in that character's deck. As long as a character has unspent found cards, one of them is in the opening hand. **Found Cards Back Every** in the Details panel lets spent ones return before the restoration.
 
 | Input | What it does |
 | --- | --- |
@@ -58,7 +58,7 @@ cmake --build Runner/build --config Release
 
 Cards and starter decks are in `Data/cards.json`. A card can need gear (an item's id, proficiency or tag), a class or a subclass, or nothing. A stat can only be needed by one part of a card, so a low stat never makes the whole card useless.
 
-The card generator's bases, modifiers and prices are in `Data/card-generator.json`. A card's price is in points, where 10 is one basic attack. `delve generator` shows which prices are off.
+The card generator's bases, modifiers and prices are in `Data/card-generator.json`. A card's price is in points, where 10 is one basic attack, 25 a starter card and 90 the strongest find. `delve generator` shows which prices are off.
 
 Items, classes, units and enemy groups are in `Data/units.json`. A unit gets its class's reaction, proficiencies and slots, then adds its own. Accuracy is in `Data/aim.json`. Change a number and run again; nothing needs rebuilding.
 
@@ -76,7 +76,7 @@ The program is `Runner/build/delve`, or `Runner\build\Release\delve.exe` with Vi
 | `delve check-generator [count]` | Generates many cards and checks that every one follows the rules |
 | `delve generator [count] [situations] [power]` | Measures generated cards and shows where the prices are off |
 | `delve review-data [file] [situations] [generated]` | Writes all starter decks and some generated cards as JSON, for the card review page |
-| `delve delves [count] [party] [cards]` | How many fights in a row a party wins while enemies get stronger. Wounds carry over, with a full restoration every 10 fights. End with `cards` for starter decks, or `generated40` for decks of generated cards with that power. `DELVE_CARDS_PER_WIN=1` adds found cards |
+| `delve delves [count] [party] [cards]` | How many fights in a row a party wins while enemies get stronger. Wounds carry over, with a full restoration every 10 fights. End with `cards` for starter decks, or `generated60` for decks of generated cards with that power. `DELVE_CARDS_PER_WIN=1` adds found cards, and `DELVE_FOUND_BACK_EVERY=5` lets spent ones return after that many wins |
 | `delve roster [count]` | The same for every subclass, each in the slot it is meant for |
 | `delve milestones [count] [subclasses] [milestones] [small]` | What each milestone in `Data/milestones.json` adds to how far the party gets. `small` uses three stronger enemies instead of five |
 | `delve types [count]` | Damage per round with each damage type against each enemy group |
