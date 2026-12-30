@@ -187,6 +187,16 @@
       ]
     },
     {
+      "id": "heavyTurret", "health": 22, "moveMeters": 0, "perception": 11, "initiative": 0, "actionPoints": 1, "isConstruct": true,
+      "actions": [
+        { "id": "autocannon", "kind": "projectile", "cost": 1, "damageType": "pierce", "range": 30, "damage": 4, "count": 2 }
+      ]
+    },
+    {
+      "id": "mirrorImage", "health": 24, "moveMeters": 0, "perception": 10, "initiative": 0, "actionPoints": 1, "isConstruct": true,
+      "actions": []
+    },
+    {
       "id": "hardLightDouble", "health": 12, "moveMeters": 0, "perception": 10, "initiative": 0, "actionPoints": 1, "isConstruct": true,
       "actions": []
     },

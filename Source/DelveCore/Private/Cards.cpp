@@ -217,7 +217,12 @@ bool ReadCard(const JsonValue& value, std::string_view source, const UnitCatalog
         out.cost = out.action.cost;
         if (out.action.kind == ActionKind::Summon)
         {
-            return reader.Fail(action->line, "cards can't summon yet");
+            const UnitSpec* summon = units.Find(out.action.summons);
+            if (summon == nullptr || !summon->isConstruct)
+            {
+                return reader.Fail(action->line, "\"" + out.id + "\" must summon a construct");
+            }
+            out.action.summonSpec = std::make_shared<const UnitSpec>(*summon);
         }
     }
     if (const JsonValue* parts = reader.Optional("parts", JsonValue::Type::Array, "a list"))

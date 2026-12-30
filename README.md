@@ -19,7 +19,7 @@ The rules live in a core that runs with or without Unreal, so fights can be test
 ### Play a run
 
 1. Make a new **Basic** level and drag a **Delve Fight** actor into it, at 0, 0, 0.
-2. Press **Play**. It takes over the camera and the mouse. Win a fight and press N for the next one: wounds and spent cards carry over, and every sixth win restores both.
+2. Press **Play**. It takes over the camera and the mouse. Win a fight and press N for the next one: wounds and spent cards carry over, and every tenth win restores both.
 
 | Input | What it does |
 | --- | --- |
@@ -66,7 +66,7 @@ The program is `Runner/build/delve`, or `Runner\build\Release\delve.exe` with Vi
 | `delve fight [seed] [party] [enemies] [cards]` | Plays one automated fight and prints what happens. End with the word `cards` to give everyone their starter deck |
 | `delve fights [count] [party] [enemies]` | Plays many automated fights and prints averages. Each side is a list such as `defender,specialist,elementalist,doctor` |
 | `delve cards [count] [cards]` | What each starter card adds to how far the party gets, in a deck of nothing else |
-| `delve delves [count] [party] [cards]` | How many fights in a row a party wins while enemies get stronger. Wounds carry over, with a full restoration every 6 fights |
+| `delve delves [count] [party] [cards]` | How many fights in a row a party wins while enemies get stronger. Wounds carry over, with a full restoration every 10 fights |
 | `delve roster [count]` | The same for every subclass, each in the slot it is meant for |
 | `delve milestones [count] [subclasses] [milestones] [small]` | What each milestone in `Data/milestones.json` adds to how far the party gets. `small` uses three stronger enemies instead of five |
 | `delve types [count]` | Damage per round with each damage type against each enemy group |

@@ -389,6 +389,10 @@ std::string DescribeAction(const ActionSpec& action)
     {
         text += " Its next attack does " + Number(action.alsoEmpowers) + " more damage.";
     }
+    if (action.push < 0.0)
+    {
+        text += " Pulls everyone " + Number(-action.push) + " m toward the middle.";
+    }
     if (action.push > 0.0)
     {
         text += " Pushes " + Number(action.push) + " m.";

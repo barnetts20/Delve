@@ -916,6 +916,10 @@ void Explode(CombatState& state, int sourceId, const ActionSpec& action, const V
         }
         events.push_back({CombatEventType::CreatureHit, sourceId, unit.id, center, unit.body.feet, damage});
         Strike(state, unit, sourceId, action, damage, events);
+        // Away from the middle, or toward it when the push is negative. Nobody is dragged past the middle.
+        const Vec3 outward{unit.body.feet.x - center.x, unit.body.feet.y - center.y, 0.0};
+        const double meters = action.push < 0.0 ? std::min(-action.push, Length(outward)) : action.push;
+        Push(state, unit, sourceId, NormalizeOr(outward, {1.0, 0.0, 0.0}) * (action.push < 0.0 ? -1.0 : 1.0), meters, events);
     }
 }
 }
@@ -1271,13 +1275,28 @@ CombatState StartCombat(const Arena& arena, const std::vector<UnitSpec>& party, 
     const std::size_t summoners = state.units.size();
     for (std::size_t u = 0; u < summoners; ++u)
     {
-        for (std::size_t a = 0; a < state.units[u].spec.actions.size(); ++a)
+        std::vector<std::shared_ptr<const UnitSpec>> summons;
+        const auto add = [&summons](const std::shared_ptr<const UnitSpec>& spec)
         {
-            const std::shared_ptr<const UnitSpec> spec = state.units[u].spec.actions[a].summonSpec;
-            if (spec == nullptr)
+            const bool isNew = spec != nullptr && std::none_of(summons.begin(), summons.end(), [&spec](const auto& other) { return other->id == spec->id; });
+            if (isNew)
             {
-                continue;
+                summons.push_back(spec);
             }
+        };
+        for (const ActionSpec& action : state.units[u].spec.actions)
+        {
+            add(action.summonSpec);
+        }
+        if (state.units[u].spec.deck != nullptr)
+        {
+            for (const std::shared_ptr<const CardSpec>& card : state.units[u].spec.deck->cards)
+            {
+                add(card->action.summonSpec);
+            }
+        }
+        for (const std::shared_ptr<const UnitSpec>& spec : summons)
+        {
             Unit construct;
             construct.id = static_cast<int>(state.units.size()) + 1;
             construct.team = state.units[u].team;

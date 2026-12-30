@@ -386,6 +386,10 @@ bool LoadDelve(const std::string& partyList, TestFight& fight, delve::DelveSetti
         return false;
     }
     settings.startStrength = smallGroups ? 1.35 : 1.0;
+    if (const char* restoreEvery = std::getenv("DELVE_RESTORE_EVERY")) // to compare spacings without rebuilding
+    {
+        settings.restoreEvery = std::atoi(restoreEvery);
+    }
     for (const delve::EnemyGroup& group : fight.catalog.enemyGroups)
     {
         std::vector<delve::UnitSpec>& enemies = settings.enemyGroups.emplace_back();
@@ -431,7 +435,7 @@ int RunDelves(int count, const std::string& partyList, bool withCards)
 }
 
 // Tries every subclass in the slot it is meant for, with the rest of the party unchanged.
-int RunRoster(int count)
+int RunRoster(int count, bool withCards)
 {
     const std::vector<std::pair<std::string, std::vector<std::string>>> slots{
         {"defender", {"defender", "commander", "paladin"}},
@@ -454,9 +458,14 @@ int RunRoster(int count)
             }
             TestFight fight;
             delve::DelveSettings settings;
-            if (count < 1 || !LoadDelve(party, fight, settings))
+            delve::CardCatalog cards;
+            if (count < 1 || !LoadDelve(party, fight, settings) || (withCards && !LoadAllCards(fight.catalog, cards)))
             {
                 return 1;
+            }
+            for (delve::UnitSpec& member : fight.party)
+            {
+                delve::GiveStarterDeck(member, cards);
             }
             const DelveSummary summary = RunManyDelves(count, fight, settings);
             const delve::UnitReport& unit = summary.party[position];
@@ -763,7 +772,7 @@ int main(int argc, char** argv)
     }
     if (command == "roster")
     {
-        return RunRoster(argc > 2 ? std::atoi(argv[2]) : 50);
+        return RunRoster(argc > 2 ? std::atoi(argv[2]) : 50, std::string(argv[argc - 1]) == "cards");
     }
     if (command == "types")
     {
@@ -793,7 +802,8 @@ int main(int argc, char** argv)
                 "                  with starter decks or without\n"
                 "  cards [count] [cards]\n"
                 "                  what each starter card adds, in a deck of nothing else\n"
-                "  roster [count]  the same for every subclass, each in the slot it is meant for\n"
+                "  roster [count] [cards]\n"
+                "                  the same for every subclass, each in the slot it is meant for\n"
                 "  milestones [count] [subclasses] [milestones] [small]\n"
                 "                  what each milestone adds to how far the party gets, against\n"
                 "                  groups of five enemies or three stronger ones\n"

@@ -19,7 +19,7 @@ struct DelveSettings
     std::vector<std::vector<UnitSpec>> enemyGroups; // one is picked at random for each fight
     double startStrength = 1.0;                     // multiplies enemy health and damage from the first fight
     double growthPerFight = 0.05;                   // added to enemy health and damage after every fight
-    int restoreEvery = 6;                           // fights between full restorations; 0 for never
+    int restoreEvery = 10;                          // fights between full restorations; 0 for never
     int fightLimit = 100;
 };
 

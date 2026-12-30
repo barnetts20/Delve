@@ -61,7 +61,7 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     reader.Number("damage", out.damage, 0.0, 1000.0, attacks);
     reader.Whole("count", out.count, 1, 50, false);
     reader.Number("coneScale", out.coneScale, 0.0, 10.0, false);
-    reader.Number("push", out.push, 0.0, 20.0, false);
+    reader.Number("push", out.push, -20.0, 20.0, false); // negative pulls, for a blast
     reader.Number("amount", out.amount, 0.0, 1000.0, gives);
     reader.Number("radius", out.radius, 0.1, 20.0, sized);
     reader.Whole("rounds", out.rounds, 1, 20, out.kind == ActionKind::Hazard);

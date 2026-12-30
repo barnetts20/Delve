@@ -118,7 +118,7 @@ public:
 
 	/** Wins between restorations of health and cards. 0 for never. */
 	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "0"))
-	int32 RestoreEvery = 6;
+	int32 RestoreEvery = 10;
 
 	/** How much stronger the enemies get after every win. 0.05 is 5%. */
 	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "0", ClampMax = "1"))
