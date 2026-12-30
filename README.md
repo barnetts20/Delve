@@ -34,7 +34,7 @@ The rules live in a core that runs with or without Unreal, so fights can be test
 | Shift with N, G or R | Next seed, next enemy group, or restart. No Shift needed after a fight |
 | H | Hide or show the help |
 
-The party, enemy group, seed and playback speed are in the Details panel. `Data/units.json` is read again for every fight, so changed numbers count from the next restart.
+The party, enemy group, seed, playback speed, brightness and lighting are in the Details panel. `Data/units.json` is read again for every fight, so changed numbers count from the next restart.
 
 The time each round takes is added to `Saved/Delve/rounds.csv`, split into choosing and playback.
 

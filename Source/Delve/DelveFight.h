@@ -118,7 +118,11 @@ public:
 
 	/** Makes the picture brighter or darker. Each step of 1 doubles or halves the light. */
 	UPROPERTY(EditAnywhere, Category = "Delve", meta = (ClampMin = "-6", ClampMax = "6"))
-	float Brightness = 0.0f;
+	float Brightness = 1.0f;
+
+	/** Lights the room from straight above and switches off the level's own directional lights while playing. */
+	UPROPERTY(EditAnywhere, Category = "Delve")
+	bool bOwnLight = true;
 
 	// For the interface.
 	EDelveFightPhase GetPhase() const { return Phase; }
@@ -168,7 +172,7 @@ private:
 
 	void BuildRoom();
 	void BuildUnits();
-	void AddLightIfDark();
+	void LightRoom();
 	void ClearShapes();
 	UStaticMeshComponent* AddShape(USceneComponent* Parent, UStaticMesh* Mesh, UMaterialInterface* Material, const FVector& Location, const FVector& Scale);
 	UMaterialInstanceDynamic* MakeMaterial(const FLinearColor& Color);

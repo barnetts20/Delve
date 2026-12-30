@@ -105,7 +105,10 @@ void ADelveFight::BeginPlay()
 {
 	Super::BeginPlay();
 	SpawnCamera();
-	AddLightIfDark();
+	if (bOwnLight)
+	{
+		LightRoom();
+	}
 	NewFight();
 	UpdateCamera(0.0f);
 }
@@ -974,11 +977,11 @@ void ADelveFight::ClearShapes()
 	RaisedWalls.Reset();
 }
 
-void ADelveFight::AddLightIfDark()
+void ADelveFight::LightRoom()
 {
-	if (TActorIterator<ADirectionalLight>(GetWorld()))
+	for (TActorIterator<ADirectionalLight> Light(GetWorld()); Light; ++Light)
 	{
-		return;
+		Light->GetLightComponent()->SetVisibility(false);
 	}
 	const auto AddLight = [this](const FRotator& Rotation, float Intensity, bool bShadows)
 	{
@@ -990,8 +993,8 @@ void ADelveFight::AddLightIfDark()
 		Light->SetCastShadows(bShadows);
 		Light->RegisterComponent();
 	};
-	AddLight(FRotator(-55.0, 35.0, 0.0), 6.0f, true);
-	AddLight(FRotator(-35.0, -140.0, 0.0), 1.5f, false);
+	AddLight(FRotator(-89.0, 0.0, 0.0), 10.0f, true);
+	AddLight(FRotator(-35.0, 20.0, 0.0), 1.0f, false); // a little on the sides that face the camera
 }
 
 void ADelveFight::BuildRoom()
