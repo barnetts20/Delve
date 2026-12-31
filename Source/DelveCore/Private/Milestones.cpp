@@ -96,6 +96,14 @@ bool ChangeAction(ActionSpec& action, std::string_view field, double scale, doub
     {
         return Change(action.splashShare, scale, add);
     }
+    if (field == "fragments")
+    {
+        return Change(action.fragments, scale, add);
+    }
+    if (field == "fragmentShare")
+    {
+        return Change(action.fragmentShare, scale, add);
+    }
     if (field == "splashRadius")
     {
         return Change(action.splashRadius, scale, add);

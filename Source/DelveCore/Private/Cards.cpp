@@ -494,6 +494,8 @@ void WriteAction(LineWriter& out, const ActionSpec& action)
     out.Number("moveScale", action.moveScale, usual.moveScale);
     out.Number("exposeScale", action.exposeScale, usual.exposeScale);
     out.Number("weakenShare", action.weakenShare, usual.weakenShare);
+    out.Number("fragments", action.fragments, usual.fragments);
+    out.Number("fragmentShare", action.fragmentShare, usual.fragmentShare);
     out.Number("dazes", action.dazes, usual.dazes);
     out.Number("pierces", action.pierces, usual.pierces);
     out.Number("alsoEmpowers", action.alsoEmpowers, usual.alsoEmpowers);

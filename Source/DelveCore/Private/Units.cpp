@@ -68,6 +68,8 @@ bool ReadAction(const JsonValue& value, std::string_view source, ActionSpec& out
     reader.Number("aimPenalty", out.aimPenalty, 1.0, 10.0, out.kind == ActionKind::Suppress);
     reader.Number("moveScale", out.moveScale, 0.0, 1.0, false);
     reader.Number("exposeScale", out.exposeScale, 1.0, 10.0, false);
+    reader.Whole("fragments", out.fragments, 1, 100, false);
+    reader.Number("fragmentShare", out.fragmentShare, 0.0, 10.0, out.fragments > 0);
     reader.Number("splashShare", out.splashShare, 0.0, 10.0, false);
     reader.Number("splashRadius", out.splashRadius, 0.0, 20.0, out.splashShare > 0.0);
     reader.Number("weakenShare", out.weakenShare, 0.0, 1.0, false);

@@ -372,6 +372,51 @@ void TrickCardsWork(TestContext& test)
     test.IsNear(Hero(state).health, 39.0, 1e-9, "stops once its user loses health");
 }
 
+void FragmentsFlyOut(TestContext& test)
+{
+    const Content content = Load(test);
+    ActionSpec bomb;
+    bomb.id = "bomb";
+    bomb.kind = ActionKind::Blast;
+    bomb.cost = 1;
+    bomb.range = 20.0;
+    bomb.radius = 0.5;
+    bomb.damage = 10.0;
+    bomb.coneScale = 0.0;
+    bomb.fragments = 24;
+    bomb.fragmentShare = 0.5;
+    UnitSpec thrower = *content.units.Find("defender");
+    thrower.actions = {bomb};
+    // One enemy close to the bomb, one far, one behind a wall, one out of reach.
+    Arena arena;
+    arena.bounds = {0.0, 0.0, 40.0, 20.0};
+    arena.obstacles.push_back({100, {20.0, 10.0, -0.1}, {20.0, 10.0, 0.1}});
+    arena.obstacles.push_back({101, {15.0, 13.0, 1.5}, {2.0, 0.2, 1.5}});
+    arena.partySpots = {{3.0, 10.0, 0.0}};
+    arena.enemySpots = {{16.5, 10.0, 0.0}, {15.0, 5.0, 0.0}, {15.0, 14.5, 0.0}, {27.0, 10.0, 0.0}};
+    double caughtClose = 0.0;
+    double caughtFar = 0.0;
+    double hidden = 0.0;
+    double outside = 0.0;
+    for (int seed = 0; seed < 60; ++seed)
+    {
+        const UnitSpec& dummy = *content.units.Find("dummy");
+        CombatState state = StartCombat(arena, {thrower}, {dummy, dummy, dummy, dummy}, {0.0, 10.0, 0.0, 0.0, 0.0}, static_cast<std::uint64_t>(seed));
+        CombatEvents events;
+        StartNextTurn(state, events);
+        test.IsTrue(UseAction(state, 1, 0, {kNoCreature, {15.0, 10.0, 0.0}}, events), "the bomb goes off");
+        caughtClose += 500.0 - state.units[1].health;
+        caughtFar += 500.0 - state.units[2].health;
+        hidden += 500.0 - state.units[3].health;
+        outside += 500.0 - state.units[4].health;
+        test.IsTrue(std::count_if(events.begin(), events.end(), [](const CombatEvent& event) { return event.type == CombatEventType::ShotFired; }) == 24,
+            "every fragment is an event of its own");
+    }
+    test.IsTrue(caughtClose > 2.0 * caughtFar && caughtFar > 0.0, "whoever is close catches more fragments");
+    test.IsNear(hidden, 0.0, 1e-9, "a wall stops them");
+    test.IsNear(outside, 0.0, 1e-9, "and so does distance");
+}
+
 void FoundCardsComeFirst(TestContext& test)
 {
     const Content content = Load(test);
@@ -566,6 +611,7 @@ void AddCardTests(std::vector<SelfTestEntry>& entries)
     entries.push_back({"New card effects work", NewCardEffectsWork});
     entries.push_back({"Spent cards stay gone until restored", SpentCardsStayGoneUntilRestored});
     entries.push_back({"Trick cards work", TrickCardsWork});
+    entries.push_back({"Fragments fly out", FragmentsFlyOut});
     entries.push_back({"Found cards come first", FoundCardsComeFirst});
     entries.push_back({"Card data is checked", CardDataIsChecked});
     entries.push_back({"Generated cards follow the rules", GeneratedCardsFollowTheRules});

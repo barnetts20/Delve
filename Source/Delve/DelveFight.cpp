@@ -1386,6 +1386,10 @@ void ADelveFight::DrawActionGuides(const delve::Unit& Unit, const delve::ActionS
 	if (bAimsAtPoint && Hover.bOnFloor)
 	{
 		DrawCircle(Hover.Target.point, FMath::Max(Action.radius, 0.35), Hover.bCanClick ? AreaColor : BlockedColor, 5.0f);
+		if (Action.fragments > 0)
+		{
+			DrawCircle(Hover.Target.point, delve::kFragmentRange, Hover.bCanClick ? AreaColor : BlockedColor, 1.5f);
+		}
 	}
 	else if (Pointed != nullptr)
 	{

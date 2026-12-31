@@ -76,6 +76,8 @@ struct ReactionSpec
 struct DeckSpec;
 struct UnitSpec;
 
+inline constexpr double kFragmentRange = 8.0; // meters
+
 struct ActionSpec
 {
     std::string id;
@@ -111,6 +113,8 @@ struct ActionSpec
     double exposeScale = 1.0;  // for Mark and Suppress: the target takes this much more damage from the user's side
     double splashShare = 0.0;  // of a hit's damage, to the target's allies close by
     double splashRadius = 0.0;
+    int fragments = 0;          // a blast throws this many out from its middle; they fly until something stops them
+    double fragmentShare = 0.0; // of the blast's damage, done by each fragment
     double weakenShare = 0.0;  // each hit takes this much off the target's damage until the user's next turn, up to 45%
     int dazes = 0;             // action points a hurt target loses on its next turn, but never two turns running
     int pierces = 0;           // how many bodies a shot can go through

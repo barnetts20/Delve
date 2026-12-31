@@ -415,6 +415,11 @@ std::string DescribeAction(const ActionSpec& action)
     {
         text += " Pushes " + Number(action.push) + " m.";
     }
+    if (action.fragments > 0)
+    {
+        text += " Throws " + std::to_string(action.fragments) + " fragments up to " + Number(kFragmentRange) + " m out, each doing " +
+            Number(action.damage * action.fragmentShare) + " to the first thing it hits, friend or foe.";
+    }
     if (action.splashShare > 0.0)
     {
         text += " Everyone within " + Number(action.splashRadius) + " m of the target takes " + Percent(action.splashShare) + " of it.";

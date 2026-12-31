@@ -144,6 +144,7 @@ double MeleeValue(const CombatState& state, const Unit& unit, const ActionSpec& 
 double BlastValue(const CombatState& state, const Unit& unit, const Vec3& feet, const ActionSpec& action, const Vec3& center)
 {
     const double damage = HitDamage(unit, action);
+    const double fragment = action.damage * action.fragmentShare;
     double value = 0.0;
     for (const Unit& other : state.units)
     {
@@ -155,6 +156,13 @@ double BlastValue(const CombatState& state, const Unit& unit, const Vec3& feet, 
         {
             const double through = DamageAfterDefenses(other, action, damage);
             value += ValueOfDamage(other, through * chance, through) * (other.team == unit.team ? -2.0 : 1.0);
+        }
+        // The share of all directions that a body fills, seen from the middle of the blast.
+        if (action.fragments > 0 && other.standing && away > 0.0 && away < kFragmentRange && !(action.aroundUser && other.id == unit.id))
+        {
+            const double caught = action.fragments * std::asin(other.body.radius / (away + other.body.radius)) / 3.14159265;
+            const double each = DamageAfterDefenses(other, action, fragment);
+            value += ValueOfDamage(other, each * caught, each * std::ceil(caught)) * (other.team == unit.team ? -2.0 : 1.0);
         }
     }
     return value;

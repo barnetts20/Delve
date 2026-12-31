@@ -19,6 +19,8 @@ constexpr std::array<int, 9> kWakeLevels{1, 1, 3, 5, 7, 10, 13, 16, 19};
 constexpr std::array<double, 9> kPowerAwake{45.0, 45.0, 51.0, 57.0, 63.0, 69.0, 75.0, 82.0, 90.0};
 constexpr double kSmallestStep = 3.0;     // power; anything less isn't worth a modifier
 constexpr double kLeastCoreShare = 0.45;  // of what a card has at level 1
+constexpr double kBuiltAroundChance = 0.35;
+constexpr double kLeastCoreBuiltAround = 0.2;
 constexpr double kStatChance = 0.35;
 constexpr double kStatDiscount = 0.85;
 constexpr double kSubclassChance = 0.1;
@@ -59,7 +61,7 @@ double Tidy(double value)
 
 bool IsWholeField(const std::string& field)
 {
-    return field == "pierces" || field == "dazes" || field == "count" || field == "rounds" || field == "lingerTurns" || field == "ignoresArmor";
+    return field == "pierces" || field == "dazes" || field == "count" || field == "fragments" || field == "rounds" || field == "lingerTurns" || field == "ignoresArmor";
 }
 
 double ValueAt(const ModifierChange& change, double roll)
@@ -412,9 +414,11 @@ CardSpec GenerateCard(const CardRules& rules, const UnitCatalog& units, const Ca
     std::vector<Rolled> chosen;
     Tally tally;
     tally.core = first;
+    // Some cards are built around one big part, such as an explosion or shrapnel.
+    const bool isBuiltAround = random.NextUnit() < kBuiltAroundChance;
     for (std::size_t i = 0; i < early; ++i)
     {
-        const double share = 0.12 + 0.2 * random.NextUnit();
+        const double share = isBuiltAround && i == 0 ? 0.36 + 0.24 * random.NextUnit() : 0.12 + (isBuiltAround ? 0.05 : 0.2) * random.NextUnit();
         const std::vector<const CardModifier*> fitting = options(chosen, tally, first * share * 0.5, first * share, i == 1);
         if (fitting.empty())
         {
@@ -428,7 +432,7 @@ CardSpec GenerateCard(const CardRules& rules, const UnitCatalog& units, const Ca
         chosen.push_back(rolled);
     }
     // The core gets whatever is left. Prices depend on the core in turn, so close in on it.
-    double low = first * kLeastCoreShare;
+    double low = first * (isBuiltAround ? kLeastCoreBuiltAround : kLeastCoreShare);
     double high = first * 1.6;
     const auto total = [&](double core)
     {
@@ -516,7 +520,16 @@ CardSpec GenerateCard(const CardRules& rules, const UnitCatalog& units, const Ca
         card.parts.push_back(MakePart(rolled, *base));
         for (const Requirement& need : rolled.modifier->needs)
         {
-            card.needs.push_back(need); // counted from the start, so waking a part never makes the card unplayable
+            // Nothing to add when the card already asks for as much, such as a gadget where a gadget or a gun would do.
+            const bool isCovered = std::any_of(card.needs.begin(), card.needs.end(), [&need](const Requirement& has)
+            {
+                return has.kind == need.kind && !has.anyOf.empty() && std::all_of(has.anyOf.begin(), has.anyOf.end(),
+                    [&need](const std::string& one) { return std::find(need.anyOf.begin(), need.anyOf.end(), one) != need.anyOf.end(); });
+            });
+            if (!isCovered)
+            {
+                card.needs.push_back(need); // counted from the start, so waking a part never makes the card unplayable
+            }
         }
     }
     card.id = NameFor(*base, chosen, random);

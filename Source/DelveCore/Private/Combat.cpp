@@ -909,6 +909,56 @@ Vec3 ScatterLanding(CombatState& state, const Unit& thrower, const ActionSpec& a
     return point + Vec3{std::cos(heading) * off, std::sin(heading) * off, 0.0};
 }
 
+// Fragments fly out from the middle of a blast. Bodies and cover stop them, so whoever stands close catches more.
+void ThrowFragments(CombatState& state, int sourceId, const ActionSpec& action, const Vec3& origin, CombatEvents& events)
+{
+    ActionSpec fragment = action;
+    fragment.damage = action.damage * action.fragmentShare;
+    fragment.fragments = 0;
+    fragment.push = 0.0;
+    fragment.dazes = 0;
+    fragment.aimPenalty = 1.0;
+    fragment.moveScale = 1.0;
+    fragment.weakenShare = 0.0;
+    fragment.extraDamage = 0.0;
+
+    // Whoever stands right on it has already taken the blast, and would catch every fragment.
+    CollisionWorld world = state.world;
+    std::erase_if(world.creatures, [&](const Creature& creature)
+    {
+        return std::hypot(creature.feet.x - origin.x, creature.feet.y - origin.y) <= creature.radius || (action.aroundUser && creature.id == sourceId);
+    });
+    const double turned = state.random.NextUnit();
+    for (int i = 0; i < action.fragments; ++i)
+    {
+        const double angle = 2.0 * kPi * (i + turned + 0.8 * (state.random.NextUnit() - 0.5)) / action.fragments;
+        const double climb = 0.25 * state.random.NextUnit();
+        const Vec3 direction = NormalizeOr({std::cos(angle), std::sin(angle), climb}, {1.0, 0.0, 0.0});
+        const std::optional<SweepHit> hit = SweepSphere(world, origin, direction, kFragmentRange, 0.02, action.aroundUser ? sourceId : kNoCreature);
+        const Vec3 end = hit ? hit->position : origin + direction * kFragmentRange;
+        events.push_back({CombatEventType::ShotFired, sourceId, kNoCreature, origin, end, 0.0});
+        Unit* struck = hit && hit->kind == HitKind::Creature ? FindUnit(state, hit->id) : nullptr;
+        if (struck != nullptr)
+        {
+            events.push_back({CombatEventType::CreatureHit, sourceId, struck->id, origin, end, fragment.damage});
+            Strike(state, *struck, sourceId, fragment, fragment.damage, events);
+            if (!struck->standing)
+            {
+                std::erase_if(world.creatures, [struck](const Creature& creature) { return creature.id == struck->id; });
+            }
+        }
+        else if (hit)
+        {
+            events.push_back({CombatEventType::ObstacleHit, sourceId, hit->id, origin, end, 0.0});
+            HitCarriedShield(state, hit->id, sourceId, fragment.damage, events);
+        }
+        else
+        {
+            events.push_back({CombatEventType::ShotMissed, sourceId, kNoCreature, origin, end, 0.0});
+        }
+    }
+}
+
 void Explode(CombatState& state, int sourceId, const ActionSpec& action, const Vec3& center, double damage, CombatEvents& events)
 {
     events.push_back({CombatEventType::Exploded, sourceId, kNoCreature, center, center, action.radius});
@@ -937,6 +987,10 @@ void Explode(CombatState& state, int sourceId, const ActionSpec& action, const V
         const Vec3 outward{unit.body.feet.x - center.x, unit.body.feet.y - center.y, 0.0};
         const double meters = action.push < 0.0 ? std::min(-action.push, Length(outward)) : action.push;
         Push(state, unit, sourceId, NormalizeOr(outward, {1.0, 0.0, 0.0}) * (action.push < 0.0 ? -1.0 : 1.0), meters, events);
+    }
+    if (action.fragments > 0)
+    {
+        ThrowFragments(state, sourceId, action, origin, events);
     }
 }
 }
