@@ -157,7 +157,7 @@ public:
 	int32 GetFightsUntilRestored() const { return delve::FightsUntilRestored(Run); }
 	bool WasRestored() const { return bRestored; }
 	bool WasWon() const { return bWon; }
-	int32 GetLevel() const { return delve::LevelAfter(Run.fightsWon); }
+	int32 GetPartyLevel() const { return delve::LevelAfter(Run.fightsWon); }
 
 	/** The found cards to choose from after a win, and which one was taken. */
 	const TArray<delve::CardOffer>& GetOffers() const { return Offers; }

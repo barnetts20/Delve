@@ -512,7 +512,7 @@ TArray<FString> ADelveFight::DescribeOffer(int32 Index) const
 {
 	const delve::CardOffer& Offer = Offers[Index];
 	delve::UnitSpec Member = Run.party[Offer.member];
-	Member.level = GetLevel();
+	Member.level = GetPartyLevel();
 	TArray<FString> Lines;
 	const FString Holder = DelveData::ToString(delve::DisplayName(Member.id));
 	const FString Old = DelveData::ToString(delve::DisplayName(Member.deck->cards[Offer.slot]->id));

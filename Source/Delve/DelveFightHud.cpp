@@ -300,8 +300,8 @@ void ADelveFightHud::DrawRoundInfo()
 		11.0f, TextColor);
 	const int32 Left = Fight->GetFightsUntilRestored();
 	const FString Rest = Fight->GetPhase() == EDelveFightPhase::Over || Left <= 0 ? FString::Printf(TEXT("Seed %d"), Fight->Seed)
-		: Left == 1 ? FString::Printf(TEXT("Level %d. Win this to be restored"), Fight->GetLevel())
-					: FString::Printf(TEXT("Level %d. Restored after %d wins"), Fight->GetLevel(), Left);
+		: Left == 1 ? FString::Printf(TEXT("Level %d. Win this to be restored"), Fight->GetPartyLevel())
+					: FString::Printf(TEXT("Level %d. Restored after %d wins"), Fight->GetPartyLevel(), Left);
 	Write(Rest, FVector2D(24.0, 68.0) * Ui, 11.0f, DimColor);
 }
 
