@@ -514,10 +514,10 @@ TArray<FString> ADelveFight::DescribeOffer(int32 Index) const
 	delve::UnitSpec Member = Run.party[Offer.member];
 	Member.level = GetLevel();
 	TArray<FString> Lines;
-	const FString Owner = DelveData::ToString(delve::DisplayName(Member.id));
+	const FString Holder = DelveData::ToString(delve::DisplayName(Member.id));
 	const FString Old = DelveData::ToString(delve::DisplayName(Member.deck->cards[Offer.slot]->id));
 	Lines.Add(FString::Printf(TEXT("Power %.0f, %d action point%s"), Offer.card->power, Offer.card->cost, Offer.card->cost == 1 ? TEXT("") : TEXT("s")));
-	Lines.Add(TakenOffer == Index ? FString::Printf(TEXT("Now in the deck of the %s"), *Owner) : FString::Printf(TEXT("For the %s, instead of %s"), *Owner, *Old));
+	Lines.Add(TakenOffer == Index ? FString::Printf(TEXT("Now in the deck of the %s"), *Holder) : FString::Printf(TEXT("For the %s, instead of %s"), *Holder, *Old));
 	Lines.Add(DelveData::ToString(delve::DescribeAction(delve::MakeCardAction(*Offer.card, Member))));
 	for (const std::string& Line : delve::DescribeCard(*Offer.card, Member))
 	{
